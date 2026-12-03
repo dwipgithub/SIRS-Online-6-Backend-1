@@ -170,3 +170,67 @@ export const show = (id, callback) => {
 // rlTigaTitikTujuhBelasDetail.belongsTo(golonganObatRLTigaTitikTujuhBelas, {
 //     foreignKey:'golongan_obat_id'
 // })
+
+// ===== Tampilan banyak RS (filter Dinkes/Kemenkes), pola sama dengan RL 3.2 =====
+// RL 3.17 tahunan: kolom periode berisi tahun (mis. 2026).
+
+const WHERE_RS_PERIODE_RL317 =
+  'WHERE rl_tiga_titik_tujuh_belas_detail.rs_id IN ( ? ) ' +
+  'AND rl_tiga_titik_tujuh_belas_detail.periode = ? '
+
+// Daftar kode RS (dari daftarKode) yang punya data pada tahun tsb
+export const getRSBerdata = async (daftarKode, tahun) => {
+  const rows = await databaseSIRS.query(
+    'SELECT DISTINCT rl_tiga_titik_tujuh_belas_detail.rs_id FROM rl_tiga_titik_tujuh_belas_detail ' +
+    WHERE_RS_PERIODE_RL317 +
+    'ORDER BY rl_tiga_titik_tujuh_belas_detail.rs_id',
+    { type: QueryTypes.SELECT, replacements: [daftarKode, tahun] }
+  )
+  return rows.map((r) => String(r.rs_id))
+}
+
+// Baris detail untuk beberapa RS (satu halaman); kolom sama dengan get()
+export const getDetailRS = async (daftarKode, tahun) => {
+  const sql = 'SELECT ' +
+    'rl_tiga_titik_tujuh_belas_detail.id, ' +
+    'rl_tiga_titik_tujuh_belas_detail.rs_id, ' +
+    'rl_tiga_titik_tujuh_belas_golongan_obat.no as no_golongan_obat, ' +
+    'rl_tiga_titik_tujuh_belas_golongan_obat.nama as nama_golongan_obat, ' +
+    'rl_tiga_titik_tujuh_belas_detail.jumlah_item_obat, ' +
+    'rl_tiga_titik_tujuh_belas_detail.jumlah_item_obat_rs ' +
+    'FROM rl_tiga_titik_tujuh_belas_detail ' +
+    'INNER JOIN rl_tiga_titik_tujuh_belas_golongan_obat ' +
+    'ON rl_tiga_titik_tujuh_belas_golongan_obat.id = rl_tiga_titik_tujuh_belas_detail.golongan_obat_id ' +
+    WHERE_RS_PERIODE_RL317 +
+    'ORDER BY rl_tiga_titik_tujuh_belas_detail.rs_id, rl_tiga_titik_tujuh_belas_golongan_obat.no'
+  return databaseSIRS.query(sql, {
+    type: QueryTypes.SELECT,
+    replacements: [daftarKode, tahun]
+  })
+}
+
+// Total seluruh RS terpilih (tidak terpengaruh pagination)
+export const getTotalRS = async (daftarKode, tahun) => {
+  const rows = await databaseSIRS.query(
+    'SELECT ' +
+    'COALESCE(SUM(rl_tiga_titik_tujuh_belas_detail.jumlah_item_obat), 0) AS jumlah_item_obat, ' +
+    'COALESCE(SUM(rl_tiga_titik_tujuh_belas_detail.jumlah_item_obat_rs), 0) AS jumlah_item_obat_rs ' +
+    'FROM rl_tiga_titik_tujuh_belas_detail ' +
+    WHERE_RS_PERIODE_RL317,
+    { type: QueryTypes.SELECT, replacements: [daftarKode, tahun] }
+  )
+  const r = rows[0] || {}
+  return {
+    jumlah_item_obat: Number(r.jumlah_item_obat || 0),
+    jumlah_item_obat_rs: Number(r.jumlah_item_obat_rs || 0)
+  }
+}
+
+// rs_id pemilik satu baris detail (untuk middleware cekAksesData)
+export const getRsIdDetailRL317 = async (id) => {
+  const rows = await databaseSIRS.query(
+    'SELECT rs_id FROM rl_tiga_titik_tujuh_belas_detail WHERE id = ? LIMIT 1',
+    { type: QueryTypes.SELECT, replacements: [id] }
+  )
+  return rows.length ? String(rows[0].rs_id) : null
+}

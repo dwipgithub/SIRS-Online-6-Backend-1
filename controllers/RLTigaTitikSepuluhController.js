@@ -1,3 +1,4 @@
+import { buatSatuSehatRL } from "../services/SatuSehatRL.js";
 import { databaseSIRS } from "../config/Database.js";
 
 // import { rlTigaTitikSepuluhHeader, rlTigaTitikSepuluhDetail, jenisKegiatan } from '../models/RLTigaTitikSepuluh.js'
@@ -5,55 +6,101 @@ import Joi from "joi";
 import {
   rlTigaTitikSepuluh,
   rlTigaTitikSepuluhDetail,
+  getRSBerdataRL310,
+  getDetailRSRL310,
+  getTotalRSRL310,
+  getRsIdDetailRL310,
 } from "../models/RLTigaTitikSepuluh.js";
+import {
+  MAKS_RS_PER_HALAMAN,
+  RS_PER_HALAMAN_DEFAULT,
+  urutkanMenurutNama,
+  potongHalaman,
+  urutkanBarisPerRS,
+} from "../services/HalamanRS.js";
 import { jenisSpesialisTigaTitikSepuluh } from "../models/JenisSpesialisTigaTitikSepuluh.js";
 
 //new-----------------------------------------------------------------------------------------------------------
-export const getDataRLTigaTitikSepuluh = (req, res) => {
-  let where = { rs_id: req.user.satKerId };
+// GET /apisirs6v2/rltigatitiksepuluh?rsId=A;B;C&tahun=2026&bulan=1&page=1&limit=10
+// (atau semuaWilayah=1&provinsiId=..|kabKotaId=..)
+// Daftar RS divalidasi terhadap wilayah user oleh middleware cekWilayahRS
+// (req.aksesRS.kode). Pagination dihitung per RS, bukan per baris, agar data
+// satu RS tidak terpotong di dua halaman. Total dihitung untuk seluruh RS
+// terpilih. Setiap baris berisi rs_id & nama_rs.
+export const getDataRLTigaTitikSepuluh = async (req, res) => {
+  const schema = Joi.object({
+    rsId: Joi.string(),
+    semuaWilayah: Joi.string().valid("0", "1"),
+    provinsiId: Joi.string(),
+    kabKotaId: Joi.string(),
+    tahun: Joi.number().integer().min(2000).max(9999).required(),
+    bulan: Joi.number().integer().min(1).max(12).required(),
+    page: Joi.number().integer().min(1),
+    limit: Joi.number().integer().min(1).max(MAKS_RS_PER_HALAMAN),
+  });
 
-  if (req.query.tahun) where.tahun = req.query.tahun;
-  if (req.query.bulan) where.bulan = req.query.bulan;
-
-  rlTigaTitikSepuluh
-    .findAll({
-      attributes: ["id", "tahun", "bulan"],
-      where: where,
-      include: {
-        model: rlTigaTitikSepuluhDetail,
-        include: {
-          model: jenisSpesialisTigaTitikSepuluh,
-          attributes: ["id", "no", "nama"],
-          as: "jenis_spesialis_rl_tiga_titik_sepuluh",
-        },
-      },
-      order: [
-        [
-          rlTigaTitikSepuluhDetail,
-          {
-            model: jenisSpesialisTigaTitikSepuluh,
-            as: "jenis_spesialis_rl_tiga_titik_sepuluh",
-          },
-          "no",
-          "ASC",
-        ],
-      ],
-    })
-    .then((results) => {
-      res.status(200).send({
-        status: true,
-        message: "data found",
-        data: results,
-      });
-    })
-    .catch((err) => {
-      res.status(422).send({
-        status: false,
-        message: err,
-      });
-      return;
+  const { error, value } = schema.validate(req.query);
+  if (error) {
+    res.status(400).send({
+      status: false,
+      message: error.details[0].message,
     });
+    return;
+  }
+
+  const page = value.page || 1;
+  const limit = value.limit || RS_PER_HALAMAN_DEFAULT;
+  const { tahun, bulan } = value;
+  // Sementara (sebelum middleware cekWilayahRS dipasang di routes):
+  // tanpa req.aksesRS hanya satu RS — rsId dari query atau RS milik user.
+  const kodeDipilih = req.aksesRS
+    ? req.aksesRS.kode
+    : [String(req.query.rsId || req.user.satKerId)];
+
+  try {
+    const [rsBerdata, total] = await Promise.all([
+      getRSBerdataRL310(kodeDipilih, tahun, bulan),
+      getTotalRSRL310(kodeDipilih, tahun, bulan),
+    ]);
+
+    const { urut, namaRS } = await urutkanMenurutNama(rsBerdata);
+    const { kodeHalaman, pagination } = potongHalaman(
+      urut,
+      kodeDipilih.length,
+      page,
+      limit
+    );
+    const rows = kodeHalaman.length
+      ? await getDetailRSRL310(kodeHalaman, tahun, bulan)
+      : [];
+    const data = urutkanBarisPerRS(rows, kodeHalaman).map((row) => ({
+      ...row,
+      rs_id: String(row.rs_id),
+      nama_rs: namaRS(row.rs_id),
+    }));
+
+    res.status(200).send({
+      status: true,
+      message: data.length ? "data found" : "data not found",
+      data: data,
+      rumahSakit: kodeHalaman.map((kode) => ({ kode, nama: namaRS(kode) })),
+      total: total,
+      pagination: pagination,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).send({
+      status: false,
+      message: "Gagal mengambil data RL 3.10",
+    });
+  }
 };
+
+// Untuk middleware cekAksesData pada endpoint ber-:id
+// (DELETE /apisirs6v2/rltigatitiksepuluh/:id, GET & PATCH
+// /apisirs6v2/rltigatitiksepuluhdetail/:id; id = id baris detail).
+// Mengembalikan rs_id pemilik data, atau null bila tidak ada.
+export const cariRsIdRLTigaTitikSepuluh = async (id) => getRsIdDetailRL310(id);
 
 // Unknown
 export const getDataRLTigaTitikSepuluhDetailSpesialis = (req, res) => {
@@ -701,3 +748,71 @@ export const deleteDataRLTigaTitikSepuluh = async (req, res) => {
 //         })
 //     }
 // }
+
+// ===================================================================
+// Tab SATUSEHAT RL 3.10 (lihat services/SatuSehatRL.js untuk alur lengkap)
+// API: {{base_url}}/rl310?bulan_laporan=YYYY-MM&organization_id=..
+//      -> data.spesialisasi[] { jenis_spesialisasi(_id), diterima_dari[0],
+//         dikembalikan_ke[0], dirujuk_keluar[0] }
+// Catatan: di diterima_dari, rujukan dari RS dikirim SATUSEHAT dengan nama
+// "dikembalikan_ke_rs_asal" (nama "diterima_dari_rs" diutamakan bila ada).
+// Tabel rl_tiga_titik_sepuluh_satusehat: kunci unik (organization_id,
+// bulan_laporan, jenis_spesialisasi_id) -> upsert; bulan_laporan DATE.
+// ===================================================================
+const pertama = (arr) => (Array.isArray(arr) && arr[0]) || {};
+const satuSehatRL310 = buatSatuSehatRL({
+  kode: "rl310",
+  label: "RL 3.10",
+  path: "/rl310",
+  paramBulan: "bulan_laporan",
+  paramOrg: "organization_id",
+  daftar: (data) =>
+    (data.spesialisasi || []).map((x) => {
+      const masuk = pertama(x.diterima_dari);
+      const kembali = pertama(x.dikembalikan_ke);
+      const keluar = pertama(x.dirujuk_keluar);
+      return {
+        organization_name: data.organization_name || "",
+        jenis_spesialisasi: x.jenis_spesialisasi,
+        jenis_spesialisasi_id: x.jenis_spesialisasi_id,
+        rm_diterima_puskesmas: masuk.diterima_dari_puskesmas,
+        rm_diterima_rs: masuk.diterima_dari_rs != null ? masuk.diterima_dari_rs : masuk.dikembalikan_ke_rs_asal,
+        rm_diterima_faskes_lain: masuk.diterima_dari_faskes_lain,
+        rm_diterima_total_rm: masuk.total_rujukan_masuk,
+        rm_dikembalikan_puskesmas: kembali.dikembalikan_ke_puskesmas,
+        rm_dikembalikan_rs: kembali.dikembalikan_ke_rs_asal,
+        rm_dikembalikan_faskes_lain: kembali.dikembalikan_ke_faskes_lain,
+        rm_dikembalikan_total_rm: kembali.total_rujukan_masuk_dikembalikan,
+        keluar_pasien_rujukan: keluar.pasien_rujukan,
+        keluar_pasien_datang_sendiri: keluar.pasien_datang_sendiri,
+        keluar_total_keluar: keluar.total_dirujuk_keluar,
+        keluar_diterima_kembali: keluar.diterima_kembali,
+      };
+    }),
+  tabel: "rl_tiga_titik_sepuluh_satusehat",
+  kolomBulan: "bulan_laporan",
+  kolomOrg: "organization_id",
+  teks: [
+    ["jenis_spesialisasi", "jenis_spesialisasi"],
+    ["organization_name", "organization_name"],
+  ],
+  angka: [
+    "jenis_spesialisasi_id",
+    "rm_diterima_puskesmas",
+    "rm_diterima_rs",
+    "rm_diterima_faskes_lain",
+    "rm_diterima_total_rm",
+    "rm_dikembalikan_puskesmas",
+    "rm_dikembalikan_rs",
+    "rm_dikembalikan_faskes_lain",
+    "rm_dikembalikan_total_rm",
+    "keluar_pasien_rujukan",
+    "keluar_pasien_datang_sendiri",
+    "keluar_total_keluar",
+    "keluar_diterima_kembali",
+  ].map((n) => [n, n, (x) => x[n]]),
+  kunci: ["jenis_spesialisasi_id"],
+});
+export const getRLTigaTitikSepuluhSatuSehat = satuSehatRL310.getTersimpan;
+export const getPratinjauRLTigaTitikSepuluhSatuSehat = satuSehatRL310.getPratinjau;
+export const simpanRLTigaTitikSepuluhSatuSehat = satuSehatRL310.simpan;

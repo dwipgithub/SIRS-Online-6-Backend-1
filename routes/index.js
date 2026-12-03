@@ -16,7 +16,7 @@ import { verifyCsrfToken } from "../middleware/VerifyCsrfToken.js";
 import { refreshToken } from "../controllers/RefreshTokenController.js";
 
 // Absensi
-import { getAbsensi, getAbsensiNew} from "../controllers/AbsensiController.js";
+import { getAbsensi, getAbsensiNew, getStatusPelaporan } from "../controllers/AbsensiController.js";
 
 //Punya Bibo Ganteng
 
@@ -42,8 +42,9 @@ import {
   insertDataRLTigaTitikEmpat,
   updateDataRLTigaTitikEmpat,
   deleteDataRLTigaTitikEmpat,
-  getDataRLTigaTitikEmpatSatuSehat,
-  getDataRLTigaTitikEmpatSatusehatLocal,
+  getRLTigaTitikEmpatSatuSehatBaru,
+  getPratinjauRLTigaTitikEmpatSatuSehat,
+  simpanRLTigaTitikEmpatSatuSehat,
 } from "../controllers/RLTigaTitikEmpatController.js";
 
 // RL 3.5
@@ -155,6 +156,9 @@ import {
   deleteRLTigaTitikDua,
   updateRLTigaTitikDua,
   downloadExcelRLTigaTitikDua,
+  getRLTigaTitikDuaSatuSehat,
+  getPratinjauRLTigaTitikDuaSatuSehat,
+  simpanRLTigaTitikDuaSatuSehat,
 } from "../controllers/RLTigaTitikDuaController.js";
 
 //Jenis Kegiatan RL 3.9
@@ -302,10 +306,6 @@ import {
   getDataRLLimaTitikSatuById,
   insertdataRLLimaTitikSatu,
   updateDataRLLimaTitikSatu,
-  getDataRLLimaTitikSatuSatuSehat,
-  getDataRLLimaTitikSatuSatuSehatShow,
-  getDataRLLimaTitikSatuSatuSehatShowPaging,
-  getMasterumursatusehat,
 } from "../controllers/RLLimaTitikSatuController.js";
 
 // RL 3.14
@@ -339,6 +339,77 @@ import {
   MAKS_RS_EXCEL,
 } from "../middleware/AksesRL.js";
 import { rlTigaTitikDuaDetail } from "../models/RLTigaTitikDuaModel.js";
+import {
+  getRLEmpatTitikSatuSatuSehat,
+  getPratinjauRLEmpatTitikSatuSatuSehat,
+  getHalamanDraftRLEmpatTitikSatu,
+  simpanRLEmpatTitikSatuSatuSehat,
+} from "../controllers/RLEmpatTitikSatuSatuSehatController.js";
+import {
+  getRLLimaTitikSatuSatuSehat,
+  getPratinjauRLLimaTitikSatuSatuSehat,
+  getHalamanDraftRLLimaTitikSatu,
+  simpanRLLimaTitikSatuSatuSehat,
+} from "../controllers/RLLimaTitikSatuSatuSehatController.js";
+// Pencari pemilik data (rs_id) per RL untuk cekAksesData pada endpoint ber-:id
+import { cariRsIdRL31 } from "../controllers/RLTigaTitikSatuController.js";
+import {
+  cariRsIdRL33,
+  getRLTigaTitikTigaSatuSehat,
+  getPratinjauRLTigaTitikTigaSatuSehat,
+  simpanRLTigaTitikTigaSatuSehat,
+} from "../controllers/RLTigaTitikTigaController.js";
+import { cariRsIdRL34 } from "../controllers/RLTigaTitikEmpatController.js";
+import {
+  cariRsIdRL35,
+  getRLTigaTitikLimaSatuSehat,
+  getPratinjauRLTigaTitikLimaSatuSehat,
+  simpanRLTigaTitikLimaSatuSehat,
+} from "../controllers/RLTigaTitikLimaController.js";
+import {
+  cariRsIdRLTigaTitikEnam,
+  getRLTigaTitikEnamSatuSehat,
+  getPratinjauRLTigaTitikEnamSatuSehat,
+  simpanRLTigaTitikEnamSatuSehat,
+} from "../controllers/RLTigaTitikEnamController.js";
+import {
+  cariRsIdRLTigaTitikTujuh,
+  getRLTigaTitikTujuhSatuSehat,
+  getPratinjauRLTigaTitikTujuhSatuSehat,
+  simpanRLTigaTitikTujuhSatuSehat,
+} from "../controllers/RLTigaTitikTujuhController.js";
+import {
+  cariRsIdRLTigaTitikDelapan,
+  getRLTigaTitikDelapanSatuSehat,
+  getPratinjauRLTigaTitikDelapanSatuSehat,
+  simpanRLTigaTitikDelapanSatuSehat,
+} from "../controllers/RLTigaTitikDelapanController.js";
+import {
+  cariRsIdRLTigaTitikSembilan,
+  getRLTigaTitikSembilanSatuSehat,
+  getPratinjauRLTigaTitikSembilanSatuSehat,
+  simpanRLTigaTitikSembilanSatuSehat,
+} from "../controllers/RLTigaTitikSembilanController.js";
+import {
+  cariRsIdRLTigaTitikSepuluh,
+  getRLTigaTitikSepuluhSatuSehat,
+  getPratinjauRLTigaTitikSepuluhSatuSehat,
+  simpanRLTigaTitikSepuluhSatuSehat,
+} from "../controllers/RLTigaTitikSepuluhController.js";
+import {
+  cariRsIdRLTigaTitikSebelas,
+  getRLTigaTitikSebelasSatuSehat,
+  getPratinjauRLTigaTitikSebelasSatuSehat,
+  simpanRLTigaTitikSebelasSatuSehat,
+} from "../controllers/RLTigaTitikSebelasController.js";
+import { cariRsIdRLTigaTitikDuaBelas } from "../controllers/RLTigaTitikDuaBelasController.js";
+import { cariRsIdRLTigaTitikTigaBelas } from "../controllers/RLTigaTitikTigaBelasController.js";
+import { cariRsIdRLTigaTitikEmpatBelas } from "../controllers/RLTigaTitikEmpatBelasController.js";
+import { cariRsIdRLTigaTitikLimaBelas } from "../controllers/RLTigaTitikLimaBelasController.js";
+import { cariRsIdRLTigaTitikEnamBelas } from "../controllers/RLTigaTitikEnamBelasController.js";
+import { cariRsIdRLTigaTitikTujuhBelas } from "../controllers/RLTigaTitikTujuhBelasController.js";
+import { cariRsIdRLTigaTitikDelapanBelas } from "../controllers/RLTigaTitikDelapanBelasController.js";
+import { cariRsIdRLTigaTitikSembilanBelas } from "../controllers/RLTigaTitikSembilanBelasController.js";
 
 const router = express.Router();
 
@@ -356,6 +427,8 @@ router.get("/apisirs6v2/loginadmin", loginSSOAdmin);
 // Absensi
 // router.get("/apisirs6v2/absensi", verifyToken, getAbsensi);
 router.get("/apisirs6v2/absensi", verifyToken, getAbsensiNew);
+// Status pelaporan untuk Beranda (RS: milik sendiri, lainnya: ringkasan wilayah)
+router.get("/apisirs6v2/absensi/status", verifyToken, getStatusPelaporan);
 
 // User
 router.get("/apisirs/users", verifyToken, getUser);
@@ -378,8 +451,10 @@ router.get("/apisirs6v2/kabkota/:id", verifyToken, showKabKota);
 router.get("/apisirs6v2/status-satset", verifyToken, getStatusSatset);
 
 // RL 3.1
-router.get("/apisirs6v2/rltigatitiksatu", verifyToken, getRLTigaTitikSatu);
-router.get("/apisirs6v2/rltigatitiksatu/:id", verifyToken, showRLTigaTitikSatu);
+router.get("/apisirs6v2/rltigatitiksatu", verifyToken,
+  cekWilayahRS, getRLTigaTitikSatu);
+router.get("/apisirs6v2/rltigatitiksatu/:id", verifyToken,
+  cekAksesData(cariRsIdRL31), showRLTigaTitikSatu);
 
 // RL 3.2
 // Lihat data : semua peran, dibatasi wilayah (RS sendiri / kab-kota / provinsi / semua)
@@ -400,6 +475,30 @@ router.get(
   verifyToken,
   cekWilayahRS,
   getRLTigaTitikDua
+);
+// Tab SATUSEHAT (aturan sama dengan tab SIRS):
+//   GET  .../rltigatitikduasatusehat           data tersimpan (RS sendiri / RS di wilayah)
+//   pratinjau & simpan hanya akun RS, data RS sendiri
+//   GET  .../rltigatitikduasatusehat/pratinjau tarik SATUSEHAT (tidak disimpan)
+//   POST .../rltigatitikduasatusehat           simpan pratinjau bersegel
+router.get(
+  "/apisirs6v2/rltigatitikduasatusehat",
+  verifyToken,
+  cekWilayahRS, // RS: data sendiri; Dinkes/Kemenkes: RS di wilayahnya (baca saja)
+  getRLTigaTitikDuaSatuSehat
+);
+router.get(
+  "/apisirs6v2/rltigatitikduasatusehat/pratinjau",
+  verifyToken,
+  hanyaPeran(PERAN.RS),
+  getPratinjauRLTigaTitikDuaSatuSehat
+);
+router.post(
+  "/apisirs6v2/rltigatitikduasatusehat",
+  verifyCsrfToken,
+  verifyToken,
+  hanyaPeran(PERAN.RS),
+  simpanRLTigaTitikDuaSatuSehat
 );
 // Excel harus didaftarkan SEBELUM "/:id" agar tidak dianggap id
 router.get(
@@ -435,15 +534,38 @@ router.post(
   verifyToken,
   insertDataRLTigaTitikTiga
 );
-router.get("/apisirs6v2/rltigatitiktiga", verifyToken, getDataRLTigaTitikTiga);
+// RL 3.3 tab SATUSEHAT (aturan sama dengan RL 3.2; lihat services/SatuSehatRL.js)
+router.get(
+  "/apisirs6v2/rltigatitiktigasatusehat",
+  verifyToken,
+  cekWilayahRS,
+  getRLTigaTitikTigaSatuSehat
+);
+router.get(
+  "/apisirs6v2/rltigatitiktigasatusehat/pratinjau",
+  verifyToken,
+  hanyaPeran(PERAN.RS),
+  getPratinjauRLTigaTitikTigaSatuSehat
+);
+router.post(
+  "/apisirs6v2/rltigatitiktigasatusehat",
+  verifyCsrfToken,
+  verifyToken,
+  hanyaPeran(PERAN.RS),
+  simpanRLTigaTitikTigaSatuSehat
+);
+router.get("/apisirs6v2/rltigatitiktiga", verifyToken,
+  cekWilayahRS, getDataRLTigaTitikTiga);
 router.delete(
   "/apisirs6v2/rltigatitiktiga/:id",
   verifyToken,
+  cekAksesData(cariRsIdRL33),
   deleteDataRLTigaTitikTiga
 );
 router.get(
   "/apisirs6v2/rltigatitiktigadetail/:id",
   verifyToken,
+  cekAksesData(cariRsIdRL33),
   getDataRLTigaTitikTigaById
 );
 router.get(
@@ -454,6 +576,7 @@ router.get(
 router.patch(
   "/apisirs6v2/rltigatitiktigadetail/:id",
   verifyToken,
+  cekAksesData(cariRsIdRL33),
   updateDataRLTigaTitikTiga
 );
 
@@ -484,36 +607,50 @@ router.post(
 router.get(
   "/apisirs6v2/rltigatitikempat",
   verifyToken,
+  cekWilayahRS,
   getDataRLTigaTitikEmpat
 );
 router.get(
   "/apisirs6v2/rltigatitikempatdetail/:id",
   verifyToken,
+  cekAksesData(cariRsIdRL34),
   getRLTigaTitikEmpatById
 );
 router.delete(
   "/apisirs6v2/rltigatitikempat/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRL34),
   deleteDataRLTigaTitikEmpat
 );
 router.patch(
   "/apisirs6v2/rltigatitikempatdetail/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRL34),
   updateDataRLTigaTitikEmpat
 );
 
+// RL 3.4 tab SATUSEHAT (aturan sama dengan RL 3.2/3.3; lihat services/SatuSehatRL.js).
+// Menggantikan endpoint lama yang menerima baseUrl/apiKey dari query.
 router.get(
   "/apisirs6v2/rltigatitikempatsatusehat",
   verifyToken,
-  getDataRLTigaTitikEmpatSatuSehat
+  cekWilayahRS,
+  getRLTigaTitikEmpatSatuSehatBaru
 );
-
 router.get(
-  "/apisirs6v2/getDataRLTigaTitikEmpatSatusehatLocal",
+  "/apisirs6v2/rltigatitikempatsatusehat/pratinjau",
   verifyToken,
-  getDataRLTigaTitikEmpatSatusehatLocal
+  hanyaPeran(PERAN.RS),
+  getPratinjauRLTigaTitikEmpatSatuSehat
+);
+router.post(
+  "/apisirs6v2/rltigatitikempatsatusehat",
+  verifyCsrfToken,
+  verifyToken,
+  hanyaPeran(PERAN.RS),
+  simpanRLTigaTitikEmpatSatuSehat
 );
 
 // Jenis Kegiatan
@@ -530,22 +667,46 @@ router.post(
   verifyToken,
   insertDataRLTigaTitikLima
 );
-router.get("/apisirs6v2/rltigatitiklima", verifyToken, getDataRLTigaTitikLima);
+// RL 3.5 tab SATUSEHAT (aturan sama dengan RL 3.2; lihat services/SatuSehatRL.js)
+router.get(
+  "/apisirs6v2/rltigatitiklimasatusehat",
+  verifyToken,
+  cekWilayahRS,
+  getRLTigaTitikLimaSatuSehat
+);
+router.get(
+  "/apisirs6v2/rltigatitiklimasatusehat/pratinjau",
+  verifyToken,
+  hanyaPeran(PERAN.RS),
+  getPratinjauRLTigaTitikLimaSatuSehat
+);
+router.post(
+  "/apisirs6v2/rltigatitiklimasatusehat",
+  verifyCsrfToken,
+  verifyToken,
+  hanyaPeran(PERAN.RS),
+  simpanRLTigaTitikLimaSatuSehat
+);
+router.get("/apisirs6v2/rltigatitiklima", verifyToken,
+  cekWilayahRS, getDataRLTigaTitikLima);
 router.get(
   "/apisirs6v2/rltigatitiklimadetail/:id",
   verifyToken,
+  cekAksesData(cariRsIdRL35),
   getRLTigaTitikLimaById
 );
 router.delete(
   "/apisirs6v2/rltigatitiklima/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRL35),
   deleteDataRLTigaTitikLima
 );
 router.patch(
   "/apisirs6v2/rltigatitiklimadetail/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRL35),
   updateDataRLTigaTitikLima
 );
 
@@ -563,22 +724,46 @@ router.post(
   verifyToken,
   insertDataRLTigaTitikEnam
 );
-router.get("/apisirs6v2/rltigatitikenam", verifyToken, getDataRLTigaTitikEnam);
+// RL 3.6 tab SATUSEHAT (aturan sama dengan RL 3.2; lihat services/SatuSehatRL.js)
+router.get(
+  "/apisirs6v2/rltigatitikenamsatusehat",
+  verifyToken,
+  cekWilayahRS,
+  getRLTigaTitikEnamSatuSehat
+);
+router.get(
+  "/apisirs6v2/rltigatitikenamsatusehat/pratinjau",
+  verifyToken,
+  hanyaPeran(PERAN.RS),
+  getPratinjauRLTigaTitikEnamSatuSehat
+);
+router.post(
+  "/apisirs6v2/rltigatitikenamsatusehat",
+  verifyCsrfToken,
+  verifyToken,
+  hanyaPeran(PERAN.RS),
+  simpanRLTigaTitikEnamSatuSehat
+);
+router.get("/apisirs6v2/rltigatitikenam", verifyToken,
+  cekWilayahRS, getDataRLTigaTitikEnam);
 router.get(
   "/apisirs6v2/rltigatitikenamdetail/:id",
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikEnam),
   getRLTigaTitikEnamById
 );
 router.delete(
   "/apisirs6v2/rltigatitikenam/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikEnam),
   deleteDataRLTigaTitikEnam
 );
 router.patch(
   "/apisirs6v2/rltigatitikenamdetail/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikEnam),
   updateDataRLTigaTitikEnam
 );
 
@@ -596,26 +781,50 @@ router.post(
   verifyToken,
   insertDataRLTigaTitikTujuh
 );
+// RL 3.7 tab SATUSEHAT (aturan sama dengan RL 3.2; lihat services/SatuSehatRL.js)
+router.get(
+  "/apisirs6v2/rltigatitiktujuhsatusehat",
+  verifyToken,
+  cekWilayahRS,
+  getRLTigaTitikTujuhSatuSehat
+);
+router.get(
+  "/apisirs6v2/rltigatitiktujuhsatusehat/pratinjau",
+  verifyToken,
+  hanyaPeran(PERAN.RS),
+  getPratinjauRLTigaTitikTujuhSatuSehat
+);
+router.post(
+  "/apisirs6v2/rltigatitiktujuhsatusehat",
+  verifyCsrfToken,
+  verifyToken,
+  hanyaPeran(PERAN.RS),
+  simpanRLTigaTitikTujuhSatuSehat
+);
 router.get(
   "/apisirs6v2/rltigatitiktujuh",
   verifyToken,
+  cekWilayahRS,
   getDataRLTigaTitikTujuh
 );
 router.get(
   "/apisirs6v2/rltigatitiktujuhdetail/:id",
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikTujuh),
   getRLTigaTitikTujuhById
 );
 router.delete(
   "/apisirs6v2/rltigatitiktujuh/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikTujuh),
   deleteDataRLTigaTitikTujuh
 );
 router.patch(
   "/apisirs6v2/rltigatitiktujuhdetail/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikTujuh),
   updateDataRLTigaTitikTujuh
 );
 
@@ -720,26 +929,50 @@ router.post(
   verifyToken,
   insertDataRLTigaTitikDelapan
 );
+// RL 3.8 tab SATUSEHAT (aturan sama dengan RL 3.2; lihat services/SatuSehatRL.js)
+router.get(
+  "/apisirs6v2/rltigatitikdelapansatusehat",
+  verifyToken,
+  cekWilayahRS,
+  getRLTigaTitikDelapanSatuSehat
+);
+router.get(
+  "/apisirs6v2/rltigatitikdelapansatusehat/pratinjau",
+  verifyToken,
+  hanyaPeran(PERAN.RS),
+  getPratinjauRLTigaTitikDelapanSatuSehat
+);
+router.post(
+  "/apisirs6v2/rltigatitikdelapansatusehat",
+  verifyCsrfToken,
+  verifyToken,
+  hanyaPeran(PERAN.RS),
+  simpanRLTigaTitikDelapanSatuSehat
+);
 router.get(
   "/apisirs6v2/rltigatitikdelapan",
   verifyToken,
+  cekWilayahRS,
   getDataRLTigaTitikDelapanDetailPemeriksaan
 );
 router.get(
   "/apisirs6v2/rltigatitikdelapan/:id",
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikDelapan),
   getDataRLTigaTitikDelapanById
 );
 router.delete(
   "/apisirs6v2/rltigatitikdelapan/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikDelapan),
   deleteDataRLTigaTitikDelapan
 );
 router.patch(
   "/apisirs6v2/rltigatitikdelapan/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikDelapan),
   updateDataRLTigaTitikDelapan
 );
 
@@ -750,33 +983,78 @@ router.post(
   verifyToken,
   insertRLTigaTitikSembilan
 );
+// RL 3.9 tab SATUSEHAT (aturan sama dengan RL 3.2; lihat services/SatuSehatRL.js)
+router.get(
+  "/apisirs6v2/rltigatitiksembilansatusehat",
+  verifyToken,
+  cekWilayahRS,
+  getRLTigaTitikSembilanSatuSehat
+);
+router.get(
+  "/apisirs6v2/rltigatitiksembilansatusehat/pratinjau",
+  verifyToken,
+  hanyaPeran(PERAN.RS),
+  getPratinjauRLTigaTitikSembilanSatuSehat
+);
+router.post(
+  "/apisirs6v2/rltigatitiksembilansatusehat",
+  verifyCsrfToken,
+  verifyToken,
+  hanyaPeran(PERAN.RS),
+  simpanRLTigaTitikSembilanSatuSehat
+);
 router.get(
   "/apisirs6v2/rltigatitiksembilan",
   verifyToken,
+  cekWilayahRS,
   getRLTigaTitikSembilan
 );
 router.delete(
   "/apisirs6v2/rltigatitiksembilan/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikSembilan),
   deleteRLTigaTitikSembilan
 );
 router.get(
   "/apisirs6v2/rltigatitiksembilan/:id",
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikSembilan),
   showRLTigaTitikSembilan
 );
 router.patch(
   "/apisirs6v2/rltigatitiksembilan/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikSembilan),
   updateRLTigaTitikSembilan
 );
 
 // RL 3.10
+// RL 3.10 tab SATUSEHAT (aturan sama dengan RL 3.2; lihat services/SatuSehatRL.js)
+router.get(
+  "/apisirs6v2/rltigatitiksepuluhsatusehat",
+  verifyToken,
+  cekWilayahRS,
+  getRLTigaTitikSepuluhSatuSehat
+);
+router.get(
+  "/apisirs6v2/rltigatitiksepuluhsatusehat/pratinjau",
+  verifyToken,
+  hanyaPeran(PERAN.RS),
+  getPratinjauRLTigaTitikSepuluhSatuSehat
+);
+router.post(
+  "/apisirs6v2/rltigatitiksepuluhsatusehat",
+  verifyCsrfToken,
+  verifyToken,
+  hanyaPeran(PERAN.RS),
+  simpanRLTigaTitikSepuluhSatuSehat
+);
 router.get(
   "/apisirs6v2/rltigatitiksepuluh",
   verifyToken,
+  cekWilayahRS,
   getDataRLTigaTitikSepuluh
 );
 router.post(
@@ -789,17 +1067,20 @@ router.delete(
   "/apisirs6v2/rltigatitiksepuluh/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikSepuluh),
   deleteDataRLTigaTitikSepuluh
 );
 router.get(
   "/apisirs6v2/rltigatitiksepuluhdetail/:id",
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikSepuluh),
   getDataRLTigaTitikSepuluhById
 );
 router.patch(
   "/apisirs6v2/rltigatitiksepuluhdetail/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikSepuluh),
   updateDataRLTigaTitikSepuluh
 );
 
@@ -810,26 +1091,50 @@ router.post(
   verifyToken,
   insertDataRLTigaTitikSebelas
 );
+// RL 3.11 tab SATUSEHAT (tahunan; aturan sama dengan RL 3.2; lihat services/SatuSehatRL.js)
+router.get(
+  "/apisirs6v2/rltigatitiksebelassatusehat",
+  verifyToken,
+  cekWilayahRS,
+  getRLTigaTitikSebelasSatuSehat
+);
+router.get(
+  "/apisirs6v2/rltigatitiksebelassatusehat/pratinjau",
+  verifyToken,
+  hanyaPeran(PERAN.RS),
+  getPratinjauRLTigaTitikSebelasSatuSehat
+);
+router.post(
+  "/apisirs6v2/rltigatitiksebelassatusehat",
+  verifyCsrfToken,
+  verifyToken,
+  hanyaPeran(PERAN.RS),
+  simpanRLTigaTitikSebelasSatuSehat
+);
 router.get(
   "/apisirs6v2/rltigatitiksebelas",
   verifyToken,
+  cekWilayahRS,
   getRLTigaTitikSebelas
 );
 router.get(
   "/apisirs6v2/rltigatitiksebelas/:id",
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikSebelas),
   showRLTigaTitikSebelas
 );
 router.patch(
   "/apisirs6v2/rltigatitiksebelas/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikSebelas),
   updateDataRLTigaTitikSebelas
 );
 router.delete(
   "/apisirs6v2/rltigatitiksebelas/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikSebelas),
   deleteDataRLTigaTitikSebelas
 );
 
@@ -843,23 +1148,27 @@ router.post(
 router.get(
   "/apisirs6v2/rltigatitikduabelas",
   verifyToken,
+  cekWilayahRS,
   getRLTigaTitikDuaBelas
 );
 router.get(
   "/apisirs6v2/rltigatitikduabelas/:id",
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikDuaBelas),
   showRLTigaTitikDuaBelas
 );
 router.patch(
   "/apisirs6v2/rltigatitikduabelas/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikDuaBelas),
   updateDataRLTigaTitikDuaBelas
 );
 router.delete(
   "/apisirs6v2/rltigatitikduabelas/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikDuaBelas),
   deleteDataRLTigaTitikDuaBelas
 );
 
@@ -874,12 +1183,14 @@ router.post(
 router.get(
   "/apisirs6v2/rltigatitiktigabelas/",
   verifyToken,
+  cekWilayahRS,
   getRLTigaTitikTigaBelas
 );
 
 router.get(
   "/apisirs6v2/rltigatitiktigabelas/:id",
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikTigaBelas),
   showRLTigaTitikTigaBelas
 );
 
@@ -887,6 +1198,7 @@ router.patch(
   "/apisirs6v2/rltigatitiktigabelas/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikTigaBelas),
   updateDataRLTigaTitikTigaBelas
 );
 
@@ -894,6 +1206,7 @@ router.delete(
   "/apisirs6v2/rltigatitiktigabelas/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikTigaBelas),
   deleteDataRLTigaTitikTigaBelas
 );
 
@@ -907,23 +1220,27 @@ router.post(
 router.get(
   "/apisirs6v2/rltigatitikempatbelas",
   verifyToken,
+  cekWilayahRS,
   getDataRLTigaTitikEmpatBelasDetailKegiatan
 );
 router.get(
   "/apisirs6v2/rltigatitikempatbelas/:id",
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikEmpatBelas),
   getDataRLTigaTitikEmpatBelasById
 );
 router.delete(
   "/apisirs6v2/rltigatitikempatbelas/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikEmpatBelas),
   deleteDataRLTigaTitikEmpatBelas
 );
 router.patch(
   "/apisirs6v2/rltigatitikempatbelas/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikEmpatBelas),
   updateDataRLTigaTitikEmpatBelas
 );
 
@@ -931,6 +1248,7 @@ router.patch(
 router.get(
   "/apisirs6v2/rltigatitiklimabelas",
   verifyToken,
+  cekWilayahRS,
   getDataRLTigaTitikLimaBelas
 );
 router.post(
@@ -943,11 +1261,13 @@ router.delete(
   "/apisirs6v2/rltigatitiklimabelas/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikLimaBelas),
   deleteDataRLTigaTitikLimaBelas
 );
 router.get(
   "/apisirs6v2/rltigatitiklimabelasdetail/:id",
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikLimaBelas),
   getDataRLTigaTitikLimaBelasById
 );
 // router.get(
@@ -959,6 +1279,7 @@ router.patch(
   "/apisirs6v2/rltigatitiklimabelasdetail/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikLimaBelas),
   updateDataRLTigaTitikLimaBelas
 );
 
@@ -979,12 +1300,14 @@ router.post(
 router.get(
   "/apisirs6v2/rltigatitikenambelas/",
   verifyToken,
+  cekWilayahRS,
   getRLTigaTitikEnamBelas
 );
 
 router.get(
   "/apisirs6v2/rltigatitikenambelas/:id",
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikEnamBelas),
   showRLTigaTitikEnamBelas
 );
 
@@ -992,6 +1315,7 @@ router.patch(
   "/apisirs6v2/rltigatitikenambelas/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikEnamBelas),
   updateDataRLTigaTitikEnamBelas
 );
 
@@ -999,6 +1323,7 @@ router.delete(
   "/apisirs6v2/rltigatitikenambelas/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikEnamBelas),
   deleteDataRLTigaTitikEnamBelas
 );
 
@@ -1012,23 +1337,27 @@ router.post(
 router.get(
   "/apisirs6v2/rltigatitiktujuhbelas",
   verifyToken,
+  cekWilayahRS,
   getRLTigaTitikTujuhBelas
 );
 router.delete(
   "/apisirs6v2/rltigatitiktujuhbelas/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikTujuhBelas),
   deleteRLTigaTitikTujuhBelas
 );
 router.get(
   "/apisirs6v2/rltigatitiktujuhbelas/:id",
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikTujuhBelas),
   showRLTigaTitikTujuhBelas
 );
 router.patch(
   "/apisirs6v2/rltigatitiktujuhbelas/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikTujuhBelas),
   updateRLTigaTitikTujuhBelas
 );
 
@@ -1042,23 +1371,27 @@ router.post(
 router.get(
   "/apisirs6v2/rltigatitikdelapanbelas",
   verifyToken,
+  cekWilayahRS,
   getRLTigaTitikDelapanBelas
 );
 router.delete(
   "/apisirs6v2/rltigatitikdelapanbelas/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikDelapanBelas),
   deleteRLTigaTitikDelapanBelas
 );
 router.get(
   "/apisirs6v2/rltigatitikdelapanbelas/:id",
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikDelapanBelas),
   showRLTigaTitikDelapanBelas
 );
 router.patch(
   "/apisirs6v2/rltigatitikdelapanbelas/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikDelapanBelas),
   updateRLTigaTitikDelapanBelas
 );
 
@@ -1072,17 +1405,20 @@ router.post(
 router.get(
   "/apisirs6v2/rltigatitiksembilanbelas",
   verifyToken,
+  cekWilayahRS,
   getDataRLTigaTitikSembilanBelas
 );
 router.delete(
   "/apisirs6v2/rltigatitiksembilanbelas/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikSembilanBelas),
   deleteDataRLTigaTitikSembilanBelas
 );
 router.get(
   "/apisirs6v2/rltigatitiksembilanbelasdetail/:id",
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikSembilanBelas),
   getDataRLTigaTitikSembilanBelasById
 );
 router.get(
@@ -1094,10 +1430,37 @@ router.patch(
   "/apisirs6v2/rltigatitiksembilanbelasdetail/:id",
   verifyCsrfToken,
   verifyToken,
+  cekAksesData(cariRsIdRLTigaTitikSembilanBelas),
   updateDataRLTigaTitikSembilanBelas
 );
 
 // RL 4.1
+// RL 4.1 tab SATUSEHAT (data besar: draft di memori server, rekap wilayah untuk Dinkes)
+router.get(
+  "/apisirs6v2/rlempattitiksatusatusehat",
+  verifyToken,
+  cekWilayahRS,
+  getRLEmpatTitikSatuSatuSehat
+);
+router.get(
+  "/apisirs6v2/rlempattitiksatusatusehat/pratinjau",
+  verifyToken,
+  hanyaPeran(PERAN.RS),
+  getPratinjauRLEmpatTitikSatuSatuSehat
+);
+router.get(
+  "/apisirs6v2/rlempattitiksatusatusehat/pratinjau/:draft",
+  verifyToken,
+  hanyaPeran(PERAN.RS),
+  getHalamanDraftRLEmpatTitikSatu
+);
+router.post(
+  "/apisirs6v2/rlempattitiksatusatusehat",
+  verifyCsrfToken,
+  verifyToken,
+  hanyaPeran(PERAN.RS),
+  simpanRLEmpatTitikSatuSatuSehat
+);
 router.post(
   "/apisirs6v2/rlempattitiksatu",
   verifyCsrfToken,
@@ -1172,28 +1535,31 @@ router.delete(
   deleteDataRLLimaTitikSatu
 );
 
+// RL 5.1 tab SATUSEHAT (data besar: draft di memori server, rekap wilayah untuk Dinkes)
 router.get(
   "/apisirs6v2/rllimatitiksatusatusehat",
   verifyToken,
-  getDataRLLimaTitikSatuSatuSehat
+  cekWilayahRS,
+  getRLLimaTitikSatuSatuSehat
 );
-
 router.get(
-  "/apisirs6v2/rllimatitiksatusatusehatshow",
+  "/apisirs6v2/rllimatitiksatusatusehat/pratinjau",
   verifyToken,
-  getDataRLLimaTitikSatuSatuSehatShow
+  hanyaPeran(PERAN.RS),
+  getPratinjauRLLimaTitikSatuSatuSehat
 );
-
 router.get(
-  "/apisirs6v2/rllimatitiksatusatusehatpage",
+  "/apisirs6v2/rllimatitiksatusatusehat/pratinjau/:draft",
   verifyToken,
-  getDataRLLimaTitikSatuSatuSehatShowPaging
+  hanyaPeran(PERAN.RS),
+  getHalamanDraftRLLimaTitikSatu
 );
-
-router.get(
-  "/apisirs6v2/getMasterumursatusehat",
+router.post(
+  "/apisirs6v2/rllimatitiksatusatusehat",
+  verifyCsrfToken,
   verifyToken,
-  getMasterumursatusehat
+  hanyaPeran(PERAN.RS),
+  simpanRLLimaTitikSatuSatuSehat
 );
 
 // RL 5.3

@@ -4,53 +4,105 @@ import Joi from "joi";
 import {
   rlTigaTitikLimaBelas,
   rlTigaTitikLimaBelasDetail,
+  getRSBerdataRL315,
+  getDetailRSRL315,
+  getTotalRSRL315,
+  getRsIdDetailRL315,
 } from "../models/RLTigaTitikLimaBelas.js";
+import {
+  MAKS_RS_PER_HALAMAN,
+  urutkanMenurutNama,
+  potongHalaman,
+  urutkanBarisPerRS,
+} from "../services/HalamanRS.js";
 import { jenisKegiatanTigaTitikLimaBelas } from "../models/JenisKegiatanTigaTitikLimaBelas.js";
 
 //new---------------------------------------------------------------------------------------------------------------------------
-export const getDataRLTigaTitikLimaBelas = (req, res) => {
-  rlTigaTitikLimaBelas
-    .findAll({
-      attributes: ["id", "tahun"],
-      where: {
-        rs_id: req.user.satKerId,
-        tahun: req.query.tahun,
-      },
-      include: {
-        model: rlTigaTitikLimaBelasDetail,
-        include: {
-          model: jenisKegiatanTigaTitikLimaBelas,
-          attributes: ["id", "no", "nama"],
-          as: "jenis_kegiatan_rl_tiga_titik_lima_belas",
-        },
-      },
-      order: [
-        [
-          rlTigaTitikLimaBelasDetail,
-          {
-            model: jenisKegiatanTigaTitikLimaBelas,
-            as: "jenis_kegiatan_rl_tiga_titik_lima_belas",
-          },
-          "no",
-          "ASC",
-        ],
-      ],
-    })
-    .then((results) => {
-      res.status(200).send({
-        status: true,
-        message: "data found",
-        data: results,
-      });
-    })
-    .catch((err) => {
-      res.status(422).send({
-        status: false,
-        message: err,
-      });
-      return;
+// GET /apisirs6v2/rltigatitiklimabelas?rsId=A;B;C&tahun=2026&page=1&limit=10
+// (atau semuaWilayah=1&provinsiId=..|kabKotaId=.. sebagai pengganti rsId)
+// Sebelumnya hanya membaca data RS milik user (req.user.satKerId). Kini daftar
+// RS diambil dari req.aksesRS.kode yang sudah divalidasi wilayahnya oleh
+// middleware cekWilayahRS (peran RS otomatis hanya RS sendiri). Pagination
+// dihitung per RS. `data` berisi baris detail (rata, satu baris per RS per
+// jenis kegiatan) dengan objek jenis_kegiatan_rl_tiga_titik_lima_belas{id,no,nama}
+// seperti sebelumnya, ditambah rs_id & nama_rs.
+export const getDataRLTigaTitikLimaBelas = async (req, res) => {
+  const schema = Joi.object({
+    rsId: Joi.string(),
+    semuaWilayah: Joi.string().valid("0", "1"),
+    provinsiId: Joi.string(),
+    kabKotaId: Joi.string(),
+    tahun: Joi.number().integer().required(), // periode tahunan
+    page: Joi.number().integer().min(1),
+    limit: Joi.number().integer().min(1).max(MAKS_RS_PER_HALAMAN),
+  });
+  const { error, value } = schema.validate(req.query);
+  if (error) {
+    res.status(400).send({
+      status: false,
+      message: error.details[0].message,
     });
+    return;
+  }
+
+  const page = value.page || 1;
+  const limit = value.limit || 10;
+  const tahun = value.tahun;
+  // Fallback sementara bila middleware cekWilayahRS belum dipasang di routes:
+  // peran RS selalu memakai kode RS sendiri, peran lain memakai rsId dari query.
+  const kodeDipilih = req.aksesRS
+    ? req.aksesRS.kode
+    : req.user.jenisUserId == 4
+      ? [String(req.user.satKerId)]
+      : String(req.query.rsId || req.user.satKerId).split(";").filter(Boolean);
+
+  try {
+    const [rsBerdata, total] = await Promise.all([
+      getRSBerdataRL315(kodeDipilih, tahun),
+      getTotalRSRL315(kodeDipilih, tahun),
+    ]);
+
+    const { urut, namaRS } = await urutkanMenurutNama(rsBerdata);
+    const { kodeHalaman, pagination } = potongHalaman(urut, kodeDipilih.length, page, limit);
+    const rows = kodeHalaman.length ? await getDetailRSRL315(kodeHalaman, tahun) : [];
+    const data = urutkanBarisPerRS(rows, kodeHalaman).map((row) => ({
+      id: row.id,
+      rs_id: row.rs_id,
+      nama_rs: namaRS(row.rs_id),
+      tahun: row.tahun,
+      rl_tiga_titik_lima_belas_id: row.rl_tiga_titik_lima_belas_id,
+      jenis_kegiatan_rl_tiga_titik_lima_belas_id: row.jenis_kegiatan_rl_tiga_titik_lima_belas_id,
+      laki: row.laki,
+      perempuan: row.perempuan,
+      jumlah: row.jumlah,
+      jenis_kegiatan_rl_tiga_titik_lima_belas: {
+        id: row.jenis_kegiatan_id,
+        no: row.jenis_kegiatan_no,
+        nama: row.jenis_kegiatan_nama,
+      },
+    }));
+
+    res.status(200).send({
+      status: true,
+      message: data.length ? "data found" : "data not found",
+      data: data,
+      rumahSakit: kodeHalaman.map((kode) => ({ kode, nama: namaRS(kode) })),
+      total: total,
+      pagination: pagination,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).send({
+      status: false,
+      message: "Gagal mengambil data RL 3.15",
+    });
+  }
 };
+
+// Pemilik (rs_id) satu baris detail RL 3.15, untuk middleware cekAksesData pada
+// DELETE /apisirs6v2/rltigatitiklimabelas/:id serta
+// GET/PATCH /apisirs6v2/rltigatitiklimabelasdetail/:id
+export const cariRsIdRLTigaTitikLimaBelas = async (id) => getRsIdDetailRL315(id);
 
 export const getDataRLTigaTitikLimaBelasDetailKegiatan = (req, res) => {
   rlTigaTitikLimaBelasDetail

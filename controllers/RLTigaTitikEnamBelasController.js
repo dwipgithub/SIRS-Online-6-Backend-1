@@ -4,7 +4,17 @@ import {
   rlTigaTitikEnamBelasHeader,
   get,
   show,
+  getRSBerdataRL316,
+  getDetailRSRL316,
+  getTotalRSRL316,
+  getRsIdDetailRL316,
 } from "../models/RLTigaTitikEnamBelas.js";
+import {
+  MAKS_RS_PER_HALAMAN,
+  urutkanMenurutNama,
+  potongHalaman,
+  urutkanBarisPerRS,
+} from "../services/HalamanRS.js";
 import {
   JenisPelayananKeluargaberencana,
   MetodaRLTigaTitikEnamBelas,
@@ -123,12 +133,20 @@ export const insertDataRLTigaTitikEnamBelas = async (req, res) => {
   }
 };
 
-export const getRLTigaTitikEnamBelas = (req, res) => {
+// GET /apisirs6v2/rltigatitikenambelas?rsId=A;B;C&periode=2026&page=1&limit=10
+// (atau semuaWilayah=1&provinsiId=..|kabKotaId=.. sebagai pengganti rsId)
+// Daftar RS diambil dari req.aksesRS.kode yang sudah divalidasi wilayahnya oleh
+// middleware cekWilayahRS (peran RS otomatis hanya RS sendiri). Pagination
+// dihitung per RS. Kolom tiap baris `data` sama dengan sebelumnya, ditambah nama_rs.
+export const getRLTigaTitikEnamBelas = async (req, res) => {
   const schema = Joi.object({
-    rsId: Joi.string().required(),
-    periode: Joi.number().required(),
-    page: Joi.number(),
-    limit: Joi.number(),
+    rsId: Joi.string(),
+    semuaWilayah: Joi.string().valid("0", "1"),
+    provinsiId: Joi.string(),
+    kabKotaId: Joi.string(),
+    periode: Joi.number().integer().required(), // periode tahunan, mis. 2026
+    page: Joi.number().integer().min(1),
+    limit: Joi.number().integer().min(1).max(MAKS_RS_PER_HALAMAN),
   });
 
   const { error, value } = schema.validate(req.query);
@@ -141,16 +159,51 @@ export const getRLTigaTitikEnamBelas = (req, res) => {
     return;
   }
 
-  get(req, (err, results) => {
-    //console.log(results);
-    const message = results.length ? "data found" : "data not found";
+  const page = value.page || 1;
+  const limit = value.limit || 10;
+  const periode = value.periode;
+  // Fallback sementara bila middleware cekWilayahRS belum dipasang di routes:
+  // peran RS selalu memakai kode RS sendiri, peran lain memakai rsId dari query.
+  const kodeDipilih = req.aksesRS
+    ? req.aksesRS.kode
+    : req.user.jenisUserId == 4
+      ? [String(req.user.satKerId)]
+      : String(req.query.rsId || req.user.satKerId).split(";").filter(Boolean);
+
+  try {
+    const [rsBerdata, total] = await Promise.all([
+      getRSBerdataRL316(kodeDipilih, periode),
+      getTotalRSRL316(kodeDipilih, periode),
+    ]);
+
+    const { urut, namaRS } = await urutkanMenurutNama(rsBerdata);
+    const { kodeHalaman, pagination } = potongHalaman(urut, kodeDipilih.length, page, limit);
+    const rows = kodeHalaman.length ? await getDetailRSRL316(kodeHalaman, periode) : [];
+    const data = urutkanBarisPerRS(rows, kodeHalaman).map((row) => ({
+      ...row,
+      nama_rs: namaRS(row.rs_id),
+    }));
+
     res.status(200).send({
       status: true,
-      message: message,
-      data: results,
+      message: data.length ? "data found" : "data not found",
+      data: data,
+      rumahSakit: kodeHalaman.map((kode) => ({ kode, nama: namaRS(kode) })),
+      total: total,
+      pagination: pagination,
     });
-  });
+  } catch (err) {
+    console.error(err);
+    res.status(500).send({
+      status: false,
+      message: "Gagal mengambil data RL 3.16",
+    });
+  }
 };
+
+// Pemilik (rs_id) satu baris detail RL 3.16, untuk middleware cekAksesData
+// pada endpoint /apisirs6v2/rltigatitikenambelas/:id (GET/PATCH/DELETE)
+export const cariRsIdRLTigaTitikEnamBelas = async (id) => getRsIdDetailRL316(id);
 
 export const showRLTigaTitikEnamBelas = (req, res) => {
   show(req.params.id, (err, results) => {

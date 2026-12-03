@@ -160,3 +160,77 @@ JenisTindakanRLTigaTitikTigaBelas.hasMany(rlTigaTitikTigaBelasDetail, {
 rlTigaTitikTigaBelasDetail.belongsTo(JenisTindakanRLTigaTitikTigaBelas, {
   foreignKey: "rl_tiga_titik_tiga_belas_jenis_tindakan_id",
 });
+
+// ===================================================================
+// Query untuk tampilan multi-RS dengan pagination per RS
+// (dipakai getRLTigaTitikTigaBelas; akses wilayah dicek middleware).
+// RL 3.13 tahunan: kolom `periode` berisi angka tahun.
+// ===================================================================
+
+const WHERE_RS_PERIODE_RL313 =
+  "WHERE rl_tiga_titik_tiga_belas_detail.rs_id IN ( ? ) " +
+  "AND rl_tiga_titik_tiga_belas_detail.periode = ? ";
+
+// Daftar kode RS (dari daftarKode) yang punya data pada tahun tsb
+export const getRSBerdataRL313 = async (daftarKode, tahun) => {
+  const rows = await databaseSIRS.query(
+    "SELECT DISTINCT rl_tiga_titik_tiga_belas_detail.rs_id FROM rl_tiga_titik_tiga_belas_detail " +
+      WHERE_RS_PERIODE_RL313 +
+      "ORDER BY rl_tiga_titik_tiga_belas_detail.rs_id",
+    { type: QueryTypes.SELECT, replacements: [daftarKode, Number(tahun)] }
+  );
+  return rows.map((r) => String(r.rs_id));
+};
+
+// Baris detail untuk beberapa RS (satu halaman); kolom sama dengan `get`
+export const getDetailRSRL313 = async (daftarKode, tahun) => {
+  const sql =
+    "SELECT " +
+    "rl_tiga_titik_tiga_belas_detail.id, " +
+    "rl_tiga_titik_tiga_belas_detail.rs_id, " +
+    "rl_tiga_titik_tiga_belas_detail.periode, " +
+    "rl_tiga_titik_tiga_belas_jenis_tindakan.nama as nama_jenis_tindakan, " +
+    "rl_tiga_titik_tiga_belas_jenis_tindakan.no as jenis_tindakan_no, " +
+    "rl_tiga_titik_tiga_belas_jenis_tindakan.id as jenis_tindakan_id, " +
+    "rl_tiga_titik_tiga_belas_jenis_tindakan.rl_tiga_titik_tiga_belas_jenis_tindakan_header_id as kelompok_id, " +
+    "rl_tiga_titik_tiga_belas_jenis_tindakan_header.nama as nama_kelompok_jenis_tindakan, " +
+    "rl_tiga_titik_tiga_belas_detail.jumlah " +
+    "FROM rl_tiga_titik_tiga_belas_detail " +
+    "INNER JOIN rl_tiga_titik_tiga_belas_jenis_tindakan " +
+    "ON rl_tiga_titik_tiga_belas_jenis_tindakan.id = rl_tiga_titik_tiga_belas_detail.rl_tiga_titik_tiga_belas_jenis_tindakan_id " +
+    "INNER JOIN rl_tiga_titik_tiga_belas_jenis_tindakan_header " +
+    "ON rl_tiga_titik_tiga_belas_jenis_tindakan_header.id = rl_tiga_titik_tiga_belas_jenis_tindakan.rl_tiga_titik_tiga_belas_jenis_tindakan_header_id " +
+    WHERE_RS_PERIODE_RL313 +
+    "ORDER BY rl_tiga_titik_tiga_belas_detail.rs_id, rl_tiga_titik_tiga_belas_jenis_tindakan.id";
+  return databaseSIRS.query(sql, {
+    type: QueryTypes.SELECT,
+    replacements: [daftarKode, Number(tahun)],
+  });
+};
+
+// Total jumlah seluruh RS terpilih (tidak terpengaruh pagination).
+// Sama dengan perhitungan lama di frontend: hanya kelompok tindakan
+// sebenarnya (kelompok "Tidak Ada Data", no 88, tidak dihitung).
+export const getTotalRSRL313 = async (daftarKode, tahun) => {
+  const rows = await databaseSIRS.query(
+    "SELECT COALESCE(SUM(rl_tiga_titik_tiga_belas_detail.jumlah), 0) AS jumlah " +
+      "FROM rl_tiga_titik_tiga_belas_detail " +
+      "INNER JOIN rl_tiga_titik_tiga_belas_jenis_tindakan " +
+      "ON rl_tiga_titik_tiga_belas_jenis_tindakan.id = rl_tiga_titik_tiga_belas_detail.rl_tiga_titik_tiga_belas_jenis_tindakan_id " +
+      "INNER JOIN rl_tiga_titik_tiga_belas_jenis_tindakan_header " +
+      "ON rl_tiga_titik_tiga_belas_jenis_tindakan_header.id = rl_tiga_titik_tiga_belas_jenis_tindakan.rl_tiga_titik_tiga_belas_jenis_tindakan_header_id " +
+      WHERE_RS_PERIODE_RL313 +
+      "AND rl_tiga_titik_tiga_belas_jenis_tindakan_header.no <> 88",
+    { type: QueryTypes.SELECT, replacements: [daftarKode, Number(tahun)] }
+  );
+  return { jumlah: Number(rows[0] ? rows[0].jumlah : 0) };
+};
+
+// rs_id pemilik satu baris detail (untuk middleware cekAksesData)
+export const getRsIdDetailRL313 = async (id) => {
+  const rows = await databaseSIRS.query(
+    "SELECT rs_id FROM rl_tiga_titik_tiga_belas_detail WHERE id = ? LIMIT 1",
+    { type: QueryTypes.SELECT, replacements: [id] }
+  );
+  return rows.length ? String(rows[0].rs_id) : null;
+};

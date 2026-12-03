@@ -1,3 +1,4 @@
+import { buatSatuSehatRL } from "../services/SatuSehatRL.js";
 import { databaseSIRS } from "../config/Database.js";
 import {
   rlTigaTitikEmpatHeader,
@@ -10,39 +11,116 @@ import axios from "axios";
 import { satu_sehat_id, users_sso } from "../models/UserModel.js";
 import joiDate from "@joi/date";
 import { periodeDariQuery } from "../services/Periode.js"
+import { QueryTypes } from "sequelize";
+import {
+  MAKS_RS_PER_HALAMAN,
+  urutkanMenurutNama,
+  potongHalaman,
+  urutkanBarisPerRS,
+} from "../services/HalamanRS.js";
 
-export const getDataRLTigaTitikEmpat = (req, res) => {
-  rlTigaTitikEmpatHeader
-    .findAll({
-      attributes: ["id", "tahun"],
-      where: {
-        rs_id: req.query.rsId,
-        tahun: periodeDariQuery(req.query.tahun),
-      },
-      include: {
-        model: rlTigaTitikEmpatDetail,
-        include: {
-          model: jenisPengunjung,
-        },
-      },
-      order: [
-        [{ model: rlTigaTitikEmpatDetail }, "jenis_pengunjung_id", "ASC"],
-      ],
-    })
-    .then((results) => {
-      res.status(200).send({
-        status: true,
-        message: "data found",
-        data: results,
-      });
-    })
-    .catch((err) => {
-      res.status(422).send({
-        status: false,
-        message: err,
-      });
-      return;
+// GET /apisirs6v2/rltigatitikempat?rsId=A;B;C&tahun=2026-1-01&page=1&limit=10
+// atau ?semuaWilayah=1&provinsiId=..|kabKotaId=..&tahun=..
+// Parameter `tahun` berisi tanggal awal bulan periode (nama lama dipertahankan).
+// Daftar RS sudah divalidasi wilayahnya oleh middleware cekWilayahRS
+// (req.aksesRS.kode). Pagination dihitung per RS. `data` berisi baris detail
+// (satu baris per RS per jenis pengunjung) lengkap dengan rs_id & nama_rs.
+export const getDataRLTigaTitikEmpat = async (req, res) => {
+  const schema = Joi.object({
+    rsId: Joi.string(),
+    semuaWilayah: Joi.string().valid("0", "1"),
+    provinsiId: Joi.string(),
+    kabKotaId: Joi.string(),
+    tahun: Joi.string()
+      .pattern(/^\d{4}-\d{1,2}(-\d{1,2})?$/)
+      .required(),
+    page: Joi.number().integer().min(1),
+    limit: Joi.number().integer().min(1).max(MAKS_RS_PER_HALAMAN),
+  });
+
+  const { error, value } = schema.validate(req.query);
+  if (error) {
+    res.status(400).send({
+      status: false,
+      message: error.details[0].message,
     });
+    return;
+  }
+
+  const page = value.page || 1;
+  const limit = value.limit || 10;
+  const periode = periodeDariQuery(value.tahun); // "YYYY-MM-01"
+  // Daftar RS dari middleware cekWilayahRS. Cadangan (bila middleware belum
+  // dipasang di routes): satu RS dari query rsId, atau RS milik user.
+  const kodeDipilih = req.aksesRS
+    ? req.aksesRS.kode
+    : [String(req.query.rsId || req.user.satKerId)];
+
+  try {
+    const [rsBerdata, totalRows] = await Promise.all([
+      databaseSIRS.query(
+        "SELECT DISTINCT rs_id FROM rl_tiga_titik_empat_detail " +
+          "WHERE rs_id IN ( ? ) AND tahun = ? ORDER BY rs_id",
+        { type: QueryTypes.SELECT, replacements: [kodeDipilih, periode] }
+      ),
+      // Total seluruh RS terpilih (tidak terpengaruh pagination)
+      databaseSIRS.query(
+        "SELECT COALESCE(SUM(jumlah), 0) AS jumlah FROM rl_tiga_titik_empat_detail " +
+          "WHERE rs_id IN ( ? ) AND tahun = ?",
+        { type: QueryTypes.SELECT, replacements: [kodeDipilih, periode] }
+      ),
+    ]);
+
+    const { urut, namaRS } = await urutkanMenurutNama(
+      rsBerdata.map((r) => String(r.rs_id))
+    );
+    const { kodeHalaman, pagination } = potongHalaman(
+      urut,
+      kodeDipilih.length,
+      page,
+      limit
+    );
+
+    const rows = kodeHalaman.length
+      ? await rlTigaTitikEmpatDetail.findAll({
+          where: { rs_id: kodeHalaman, tahun: periode }, // array -> IN (...)
+          include: { model: jenisPengunjung },
+          order: [
+            ["rs_id", "ASC"],
+            ["jenis_pengunjung_id", "ASC"],
+          ],
+        })
+      : [];
+
+    const data = urutkanBarisPerRS(
+      rows.map((r) => r.toJSON()),
+      kodeHalaman
+    ).map((r) => ({ ...r, nama_rs: namaRS(r.rs_id) }));
+
+    res.status(200).send({
+      status: true,
+      message: data.length ? "data found" : "data not found",
+      data: data,
+      rumahSakit: kodeHalaman.map((kode) => ({ kode, nama: namaRS(kode) })),
+      total: { jumlah: Number(totalRows[0] ? totalRows[0].jumlah : 0) },
+      pagination: pagination,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).send({
+      status: false,
+      message: "Gagal mengambil data RL 3.4",
+    });
+  }
+};
+
+// rs_id pemilik baris detail RL 3.4. Dipakai cekAksesData untuk
+// /rltigatitikempatdetail/:id (GET, PATCH) dan /rltigatitikempat/:id (DELETE)
+export const cariRsIdRL34 = async (id) => {
+  const row = await rlTigaTitikEmpatDetail.findByPk(id, {
+    attributes: ["rs_id"],
+  });
+  return row ? row.rs_id : null;
 };
 
 export const getDataRLTigaTitikEmpatSatuSehat = async (req, res) => {
@@ -356,3 +434,29 @@ export const getRLTigaTitikEmpatById = async (req, res) => {
       return;
     });
 };
+
+// ===================================================================
+// Tab SATUSEHAT RL 3.4 (pola baru, lihat services/SatuSehatRL.js) — menggantikan
+// getDataRLTigaTitikEmpatSatuSehat lama (yang menerima baseUrl/apiKey dari query).
+// API: {{base_url}}/rl34?month=YYYY-MM&organization_id=..
+// Respons berupa satu objek (new_visitors, returning_visitors, total_visitors).
+// Tabel rl_tiga_titik_empat_satusehat tidak punya kunci unik -> mode "ganti".
+// ===================================================================
+const satuSehatRL34 = buatSatuSehatRL({
+  kode: "rl34",
+  label: "RL 3.4",
+  path: "/rl34",
+  paramBulan: "month",
+  paramOrg: "organization_id",
+  daftar: (data) => [data],
+  tabel: "rl_tiga_titik_empat_satusehat",
+  kolomBulan: "month",
+  kolomOrg: "organization_id",
+  teks: [],
+  angka: ["new_visitors", "returning_visitors", "total_visitors"].map((n) => [n, n, (x) => x[n]]),
+  kunci: [],
+  modeSimpan: "ganti",
+});
+export const getRLTigaTitikEmpatSatuSehatBaru = satuSehatRL34.getTersimpan;
+export const getPratinjauRLTigaTitikEmpatSatuSehat = satuSehatRL34.getPratinjau;
+export const simpanRLTigaTitikEmpatSatuSehat = satuSehatRL34.simpan;

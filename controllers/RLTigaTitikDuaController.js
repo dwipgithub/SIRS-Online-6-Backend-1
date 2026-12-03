@@ -1,22 +1,15 @@
+import { QueryTypes } from 'sequelize'
 import { databaseSIRS } from '../config/Database.js'
 import { show, rlTigaTitikDuaHeader, rlTigaTitikDuaDetail, getRSBerdata, getDetailRS, getTotalRS } from '../models/RLTigaTitikDuaModel.js'
+import { ambilOrganizationId, ambilOrganizationIdBanyak, ambilLaporanRL } from '../services/SatuSehatService.js'
+import { buatSegel, cekSegel } from '../services/SegelPratinjau.js'
+import { PERAN, peranDari } from '../config/peran.js'
 import ExcelJS from 'exceljs'
 import { ambilInfoRS } from '../services/WilayahRSService.js'
 import Joi from 'joi'
 import joiDate from "@joi/date"
 import { periodeAwalBulan } from '../services/Periode.js'
-
-const MAKS_RS_PER_HALAMAN = 100
-
-// Kode RS yang punya data, diurutkan menurut nama RS (lalu kode)
-const urutkanMenurutNama = async (rsBerdata) => {
-    const info = rsBerdata.length ? await ambilInfoRS(rsBerdata) : new Map()
-    const namaRS = (kode) => (info.get(String(kode)) || {}).nama || null
-    const urut = [...rsBerdata].sort((a, b) =>
-        String(namaRS(a) || '').localeCompare(String(namaRS(b) || ''), 'id') ||
-        String(a).localeCompare(String(b)))
-    return { urut, namaRS }
-}
+import { MAKS_RS_PER_HALAMAN, urutkanMenurutNama, potongHalaman, urutkanBarisPerRS } from '../services/HalamanRS.js'
 
 // GET /apisirs6v2/rltigatitikdua?rsId=A;B;C&periode=2026-1&page=1&limit=10
 // Daftar RS sudah divalidasi terhadap wilayah user oleh middleware
@@ -59,14 +52,10 @@ export const getRLTigaTitikDua = async (req, res) => {
         ])
 
         const { urut, namaRS } = await urutkanMenurutNama(rsBerdata)
-        const kodeHalaman = urut.slice((page - 1) * limit, page * limit)
+        const { kodeHalaman, pagination } = potongHalaman(urut, kodeDipilih.length, page, limit)
         const rows = kodeHalaman.length ? await getDetailRS(kodeHalaman, periode) : []
-
-        // urutkan baris mengikuti urutan RS di halaman ini
-        const posisi = new Map(kodeHalaman.map((k, i) => [String(k), i]))
-        const data = rows
+        const data = urutkanBarisPerRS(rows, kodeHalaman)
             .map((row) => ({ ...row, nama_rs: namaRS(row.rs_id) }))
-            .sort((a, b) => posisi.get(String(a.rs_id)) - posisi.get(String(b.rs_id)))
 
         res.status(200).send({
             status: true,
@@ -74,14 +63,7 @@ export const getRLTigaTitikDua = async (req, res) => {
             data: data,
             rumahSakit: kodeHalaman.map((kode) => ({ kode, nama: namaRS(kode) })),
             total: total,
-            pagination: {
-                page: page,
-                limit: limit,
-                totalRS: rsBerdata.length,
-                totalHalaman: Math.ceil(rsBerdata.length / limit),
-                rsDipilih: kodeDipilih.length,
-                rsTanpaData: kodeDipilih.length - rsBerdata.length
-            }
+            pagination: pagination
         })
     } catch (err) {
         console.error(err)
@@ -196,9 +178,7 @@ export const downloadExcelRLTigaTitikDua = async (req, res) => {
         const UKURAN_BLOK = 50
         for (let i = 0; i < urut.length; i += UKURAN_BLOK) {
             const blok = urut.slice(i, i + UKURAN_BLOK)
-            const posisi = new Map(blok.map((k, j) => [String(k), j]))
-            const rows = (await getDetailRS(blok, periode))
-                .sort((a, b) => posisi.get(String(a.rs_id)) - posisi.get(String(b.rs_id)))
+            const rows = urutkanBarisPerRS(await getDetailRS(blok, periode), blok)
             rows.forEach((r) => {
                 no += 1
                 ws.addRow([no, r.rs_id, namaRS(r.rs_id) || '', r.nama_jenis_pelayanan,
@@ -590,5 +570,338 @@ export const deleteRLTigaTitikDua = async(req, res) => {
             status: false,
             message: error
         })
+    }
+}
+
+// ===================================================================
+// Tab SATUSEHAT RL 3.2 (peran RS, data RS sendiri)
+//   GET  /rltigatitikduasatusehat?periode=2026-10          -> data TERSIMPAN (database)
+//   GET  /rltigatitikduasatusehat/pratinjau?periode=2026-10 -> tarik SATUSEHAT (tidak disimpan)
+//   POST /rltigatitikduasatusehat {periode, diambil, rows, segel} -> simpan pratinjau
+// Simpan TIDAK memanggil SATUSEHAT lagi: data pratinjau diberi segel (HMAC)
+// oleh server; saat simpan segel dicek agar data tidak bisa diubah di browser.
+// Tabel rl_tiga_titik_dua_satusehat: id, created_at, modified_at diisi database;
+// bulan_laporan bertipe DATE (tanggal 1 bulan laporan).
+// ===================================================================
+const PRATINJAU_BERLAKU_MS = 30 * 60 * 1000
+
+// Kolom angka (nama sama dengan tab SIRS) -> kolom tabel database
+const KOLOM_SATUSEHAT = [
+    ['pasien_awal_bulan', 'pasien_awal_bulan'],
+    ['pasien_masuk', 'pasien_masuk'],
+    ['pasien_pindahan', 'pasien_pindahan'],
+    ['pasien_dipindahkan', 'pasien_dipindahkan'],
+    ['pasien_keluar_hidup', 'pasien_keluar_hidup'],
+    ['pasien_keluar_mati_kurang_dari_48_jam', 'mati_lk_kurang_48_jam'],
+    ['pasien_keluar_mati_lebih_dari_atau_sama_dengan_48_jam', 'mati_lk_lebih_sama_48_jam'],
+    ['pasien_wanita_keluar_mati_kurang_dari_48_jam', 'mati_pr_kurang_48_jam'],
+    ['pasien_wanita_keluar_mati_lebih_dari_atau_sama_dengan_48_jam', 'mati_pr_lebih_sama_48_jam'],
+    ['jumlah_lama_dirawat', 'jumlah_lama_dirawat'],
+    ['pasien_akhir_bulan', 'pasien_akhir_bulan'],
+    ['jumlah_hari_perawatan', 'jumlah_hari_perawatan'],
+    ['rincian_hari_perawatan_kelas_VVIP', 'hari_vvip'],
+    ['rincian_hari_perawatan_kelas_VIP', 'hari_vip'],
+    ['rincian_hari_perawatan_kelas_1', 'hari_kelas_1'],
+    ['rincian_hari_perawatan_kelas_2', 'hari_kelas_2'],
+    ['rincian_hari_perawatan_kelas_3', 'hari_kelas_3'],
+    ['rincian_hari_perawatan_kelas_khusus', 'hari_kelas_khusus'],
+    ['jumlah_alokasi_tempat_tidur_awal_bulan', 'alokasi_tempat_tidur_awal_bulan'],
+]
+
+const bilangan = (v) => (Number.isFinite(Number(v)) ? Math.max(0, Math.trunc(Number(v))) : 0)
+
+// Bentuk kanonik satu baris (urutan kunci tetap) — dipakai untuk segel & simpan
+const barisKanonik = (r) => {
+    const b = { code: String(r.code || ''), jenis_pelayanan: String(r.jenis_pelayanan || '') }
+    KOLOM_SATUSEHAT.forEach(([k]) => { b[k] = bilangan(r[k]) })
+    return b
+}
+
+// Respons SATUSEHAT (bersarang) -> baris tampil
+const dariSatusehat = (x) => {
+    const mati = x.pasien_keluar_mati || {}
+    const lk = mati.laki_laki || {}
+    const pr = mati.perempuan || {}
+    const kelas = x.rincian_hari_perawatan_per_kelas || {}
+    return barisKanonik({
+        code: x.code,
+        jenis_pelayanan: x.jenis_pelayanan,
+        pasien_awal_bulan: x.pasien_awal_bulan,
+        pasien_masuk: x.pasien_masuk,
+        pasien_pindahan: x.pasien_pindahan,
+        pasien_dipindahkan: x.pasien_dipindahkan,
+        pasien_keluar_hidup: x.pasien_keluar_hidup,
+        pasien_keluar_mati_kurang_dari_48_jam: lk.kurang_48_jam,
+        pasien_keluar_mati_lebih_dari_atau_sama_dengan_48_jam: lk.lebih_sama_48_jam,
+        pasien_wanita_keluar_mati_kurang_dari_48_jam: pr.kurang_48_jam,
+        pasien_wanita_keluar_mati_lebih_dari_atau_sama_dengan_48_jam: pr.lebih_sama_48_jam,
+        jumlah_lama_dirawat: x.jumlah_lama_dirawat,
+        pasien_akhir_bulan: x.pasien_akhir_bulan,
+        jumlah_hari_perawatan: x.jumlah_hari_perawatan,
+        rincian_hari_perawatan_kelas_VVIP: kelas.VVIP,
+        rincian_hari_perawatan_kelas_VIP: kelas.VIP,
+        rincian_hari_perawatan_kelas_1: kelas.I,
+        rincian_hari_perawatan_kelas_2: kelas.II,
+        rincian_hari_perawatan_kelas_3: kelas.III,
+        rincian_hari_perawatan_kelas_khusus: kelas.kelas_khusus,
+        jumlah_alokasi_tempat_tidur_awal_bulan: x.alokasi_tempat_tidur_awal_bulan,
+    })
+}
+
+// Kunci unik tabel = (organization_id, bulan_laporan, jenis_pelayanan), padahal
+// banyak baris SATUSEHAT tanpa nama. Baris tanpa nama disimpan dengan kodenya
+// di kolom jenis_pelayanan, dan dibaca kembali sebagai "tanpa nama".
+const namaUntukDisimpan = (r) => r.jenis_pelayanan || r.code
+const namaDariDatabase = (row) => (row.jenis_pelayanan === row.code ? '' : row.jenis_pelayanan)
+
+// Baris database -> baris tampil
+const dariDatabase = (row) => {
+    const b = { code: row.code, jenis_pelayanan: namaDariDatabase(row) }
+    KOLOM_SATUSEHAT.forEach(([k, kolom]) => { b[k] = bilangan(row[kolom]) })
+    return barisKanonik(b)
+}
+
+// "2026-1" -> "2026-01" (format parameter API SATUSEHAT & tampilan)
+const periodeKeBulanLaporan = (periode) => {
+    const [tahun, bulan] = String(periode).split('-').map(Number)
+    return `${tahun}-${String(bulan).padStart(2, '0')}`
+}
+
+// Kolom bulan_laporan di database bertipe DATE, diisi tanggal 1: "2026-01" -> "2026-01-01"
+const keTanggalDb = (bulanLaporan) => `${bulanLaporan}-01`
+
+const POLA_PERIODE = /^\d{4}-(0?[1-9]|1[0-2])$/
+
+// organization_id RS dari token; kirim 404 bila belum terdaftar
+const orgDariUser = async (req, res) => {
+    const org = await ambilOrganizationId(req.user.satKerId)
+    if (!org) {
+        res.status(404).send({
+            status: false,
+            message: 'Organization ID SATUSEHAT untuk rumah sakit ini belum terdaftar'
+        })
+        return null
+    }
+    return org
+}
+
+const bacaTersimpan = async (organizationId, bulanLaporan) => {
+    const rows = await databaseSIRS.query(
+        'SELECT * FROM rl_tiga_titik_dua_satusehat WHERE organization_id = ? AND bulan_laporan = ? ORDER BY id',
+        { type: QueryTypes.SELECT, replacements: [organizationId, keTanggalDb(bulanLaporan)] }
+    )
+    const disimpan = rows.reduce((t, r) => {
+        const w = r.modified_at || r.created_at
+        return w && (!t || new Date(w) > new Date(t)) ? w : t
+    }, null)
+    return { rows: rows.map(dariDatabase), disimpan }
+}
+
+// GET data tersimpan
+//   RS              : data RS sendiri (sama seperti sebelumnya)
+//   Dinkes/Kemenkes : banyak RS di wilayahnya (req.aksesRS dari middleware
+//                     cekWilayahRS), hanya membaca, pagination per RS
+export const getRLTigaTitikDuaSatuSehat = async (req, res) => {
+    const { error, value } = Joi.object({
+        periode: Joi.string().pattern(POLA_PERIODE).required(),
+        rsId: Joi.string(),
+        semuaWilayah: Joi.string().valid('0', '1'),
+        provinsiId: Joi.string(),
+        kabKotaId: Joi.string(),
+        page: Joi.number().integer().min(1),
+        limit: Joi.number().integer().min(1).max(MAKS_RS_PER_HALAMAN),
+    }).validate(req.query)
+    if (error) return res.status(400).send({ status: false, message: error.details[0].message })
+
+    const bulanLaporan = periodeKeBulanLaporan(value.periode)
+    try {
+        if (peranDari(req.user) === PERAN.RS) {
+            const organizationId = await orgDariUser(req, res)
+            if (!organizationId) return
+            const { rows, disimpan } = await bacaTersimpan(organizationId, bulanLaporan)
+            return res.status(200).send({
+                status: true,
+                message: rows.length ? 'data found' : 'data not found',
+                data: { mode: 'rs', organization_id: organizationId, bulan_laporan: bulanLaporan, disimpan, rows }
+            })
+        }
+
+        // ---- banyak RS (Dinkes / Kemenkes) ----
+        const kodeDipilih = (req.aksesRS && req.aksesRS.kode) || []
+        const page = value.page || 1
+        const limit = value.limit || 10
+        const petaOrg = await ambilOrganizationIdBanyak(kodeDipilih) // kode -> org
+        const daftarOrg = [...new Set(petaOrg.values())]
+
+        let orgBerdata = new Set()
+        if (daftarOrg.length) {
+            const ada = await databaseSIRS.query(
+                'SELECT DISTINCT organization_id FROM rl_tiga_titik_dua_satusehat ' +
+                'WHERE organization_id IN (?) AND bulan_laporan = ?',
+                { type: QueryTypes.SELECT, replacements: [daftarOrg, keTanggalDb(bulanLaporan)] }
+            )
+            orgBerdata = new Set(ada.map((r) => String(r.organization_id)))
+        }
+        const rsBerdata = kodeDipilih.filter((k) => orgBerdata.has(petaOrg.get(String(k))))
+
+        const { urut, namaRS } = await urutkanMenurutNama(rsBerdata)
+        const { kodeHalaman, pagination } = potongHalaman(urut, kodeDipilih.length, page, limit)
+
+        let data = []
+        if (kodeHalaman.length) {
+            const orgHalaman = kodeHalaman.map((k) => petaOrg.get(String(k)))
+            const baris = await databaseSIRS.query(
+                'SELECT * FROM rl_tiga_titik_dua_satusehat WHERE organization_id IN (?) AND bulan_laporan = ? ORDER BY id',
+                { type: QueryTypes.SELECT, replacements: [orgHalaman, keTanggalDb(bulanLaporan)] }
+            )
+            const kodeDariOrg = new Map(kodeHalaman.map((k) => [petaOrg.get(String(k)), String(k)]))
+            data = urutkanBarisPerRS(
+                baris.map((r) => {
+                    const rs_id = kodeDariOrg.get(String(r.organization_id))
+                    return { ...dariDatabase(r), rs_id, nama_rs: namaRS(rs_id), disimpan: r.modified_at || r.created_at }
+                }),
+                kodeHalaman
+            )
+        }
+
+        res.status(200).send({
+            status: true,
+            message: data.length ? 'data found' : 'data not found',
+            data: {
+                mode: 'wilayah',
+                bulan_laporan: bulanLaporan,
+                rows: data,
+                rumahSakit: kodeHalaman.map((kode) => ({ kode, nama: namaRS(kode) })),
+                pagination,
+                // RS terpilih yang belum punya organization_id SATUSEHAT
+                rsTanpaOrganisasi: kodeDipilih.length - petaOrg.size,
+            }
+        })
+    } catch (err) {
+        console.error(err)
+        res.status(500).send({ status: false, message: 'Gagal membaca data SATUSEHAT RL 3.2 tersimpan' })
+    }
+}
+
+// GET pratinjau: tarik dari SATUSEHAT, beri segel, sertakan data tersimpan untuk pembanding
+export const getPratinjauRLTigaTitikDuaSatuSehat = async (req, res) => {
+    const { error, value } = Joi.object({
+        periode: Joi.string().pattern(POLA_PERIODE).required(),
+    }).validate(req.query)
+    if (error) return res.status(400).send({ status: false, message: error.details[0].message })
+
+    try {
+        const organizationId = await orgDariUser(req, res)
+        if (!organizationId) return
+        const bulanLaporan = periodeKeBulanLaporan(value.periode)
+
+        let hasil
+        try {
+            hasil = await ambilLaporanRL('rl32', bulanLaporan, organizationId)
+        } catch (err) {
+            console.error(err.message)
+            return res.status(err.status || 502).send({ status: false, message: err.message })
+        }
+
+        const rows = ((hasil && hasil.daftar_jenis_pelayanan) || []).map(dariSatusehat)
+        const diambil = new Date().toISOString()
+        const segel = buatSegel({ rs: String(req.user.satKerId), org: organizationId, bulan: bulanLaporan, diambil, rows })
+        const tersimpan = await bacaTersimpan(organizationId, bulanLaporan)
+
+        res.status(200).send({
+            status: true,
+            message: rows.length ? 'data found' : 'data not found',
+            data: {
+                organization_id: organizationId,
+                bulan_laporan: bulanLaporan,
+                diambil,
+                berlaku_menit: PRATINJAU_BERLAKU_MS / 60000,
+                segel,
+                rows,
+                tersimpan,
+            }
+        })
+    } catch (err) {
+        console.error(err)
+        res.status(500).send({ status: false, message: 'Gagal mengambil pratinjau SATUSEHAT RL 3.2' })
+    }
+}
+
+// POST simpan pratinjau (tanpa memanggil SATUSEHAT)
+export const simpanRLTigaTitikDuaSatuSehat = async (req, res) => {
+    const angka = Joi.number().integer().min(0).required()
+    const skemaBaris = Joi.object({
+        code: Joi.string().allow('').max(50).required(),
+        jenis_pelayanan: Joi.string().allow('').max(100).required(),
+        ...Object.fromEntries(KOLOM_SATUSEHAT.map(([k]) => [k, angka])),
+    })
+    const { error, value } = Joi.object({
+        periode: Joi.string().pattern(POLA_PERIODE).required(),
+        diambil: Joi.string().isoDate().required(),
+        segel: Joi.string().hex().length(64).required(),
+        rows: Joi.array().items(skemaBaris).max(500).required(),
+    }).validate(req.body)
+    if (error) return res.status(400).send({ status: false, message: error.details[0].message })
+
+    try {
+        const organizationId = await orgDariUser(req, res)
+        if (!organizationId) return
+        const bulanLaporan = periodeKeBulanLaporan(value.periode)
+        const rows = value.rows.map(barisKanonik)
+
+        const umur = Date.now() - new Date(value.diambil).getTime()
+        if (!(umur >= 0 && umur <= PRATINJAU_BERLAKU_MS)) {
+            return res.status(400).send({
+                status: false,
+                message: 'Pratinjau sudah kedaluwarsa, silakan tarik ulang dari SATUSEHAT'
+            })
+        }
+        const isi = { rs: String(req.user.satKerId), org: organizationId, bulan: bulanLaporan, diambil: value.diambil, rows }
+        if (!cekSegel(isi, value.segel)) {
+            return res.status(400).send({
+                status: false,
+                message: 'Data pratinjau tidak valid atau telah diubah, silakan tarik ulang dari SATUSEHAT'
+            })
+        }
+
+        // Upsert per baris (kunci unik tabel), lalu hapus baris bulan itu yang
+        // tidak ada lagi di data SATUSEHAT. created_at/modified_at diisi database.
+        const kolomDb = KOLOM_SATUSEHAT.map(([, kolom]) => kolom)
+        const sql = 'INSERT INTO rl_tiga_titik_dua_satusehat ' +
+            `(organization_id, bulan_laporan, jenis_pelayanan, code, ${kolomDb.join(', ')}) VALUES ` +
+            `(?, ?, ?, ?, ${kolomDb.map(() => '?').join(', ')}) ` +
+            'ON DUPLICATE KEY UPDATE code = VALUES(code), ' +
+            kolomDb.map((k) => `${k} = VALUES(${k})`).join(', ')
+
+        const transaksi = await databaseSIRS.transaction()
+        try {
+            for (const r of rows) {
+                await databaseSIRS.query(sql, {
+                    transaction: transaksi,
+                    replacements: [organizationId, keTanggalDb(bulanLaporan), namaUntukDisimpan(r), r.code,
+                        ...KOLOM_SATUSEHAT.map(([k]) => r[k])],
+                })
+            }
+            const nama = rows.map(namaUntukDisimpan)
+            await databaseSIRS.query(
+                'DELETE FROM rl_tiga_titik_dua_satusehat WHERE organization_id = ? AND bulan_laporan = ?' +
+                (nama.length ? ' AND jenis_pelayanan NOT IN (?)' : ''),
+                { transaction: transaksi, replacements: nama.length ? [organizationId, keTanggalDb(bulanLaporan), nama] : [organizationId, keTanggalDb(bulanLaporan)] }
+            )
+            await transaksi.commit()
+        } catch (err) {
+            await transaksi.rollback()
+            throw err
+        }
+
+        const tersimpan = await bacaTersimpan(organizationId, bulanLaporan)
+        res.status(200).send({
+            status: true,
+            message: 'Data SATUSEHAT berhasil disimpan',
+            data: { organization_id: organizationId, bulan_laporan: bulanLaporan, ...tersimpan }
+        })
+    } catch (err) {
+        console.error(err)
+        res.status(500).send({ status: false, message: 'Gagal menyimpan data SATUSEHAT RL 3.2' })
     }
 }

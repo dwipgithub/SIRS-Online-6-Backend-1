@@ -26,6 +26,9 @@ const ringkasDariAPI = (r) => ({
   kab_kota_id: r.kab_kota_id == null ? null : String(r.kab_kota_id),
   kab_kota_nama: r.kabKotaNama || null,
   aktif: Number(r.statusAktivasi) === 1,
+  // organization_id SATUSEHAT (dipakai tab SATUSEHAT untuk banyak RS)
+  organization_id:
+    r.satuSehat && r.satuSehat.organizationId ? String(r.satuSehat.organizationId) : null,
 });
 
 // ------------------------------------------------------------------

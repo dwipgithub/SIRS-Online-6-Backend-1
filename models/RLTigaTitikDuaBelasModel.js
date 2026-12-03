@@ -173,3 +173,89 @@ SpesialisasiRLTigaTitikDuaBelas.hasMany(rlTigaTitikDuaBelasDetail, {
 rlTigaTitikDuaBelasDetail.belongsTo(SpesialisasiRLTigaTitikDuaBelas, {
   foreignKey: "rl_tiga_titik_dua_belas_spesialisasi_id",
 });
+
+// ===================================================================
+// Query untuk tampilan multi-RS dengan pagination per RS
+// (dipakai getRLTigaTitikDuaBelas; akses wilayah dicek middleware).
+// RL 3.12 bulanan: kolom `periode` bertipe DATE (awal bulan).
+// ===================================================================
+
+export const KOLOM_ANGKA_RL312 = ["khusus", "besar", "sedang", "kecil", "total"];
+
+// "2026-1" -> ['2026-01-01', '2026-02-01'] (rentang [awal, akhir) agar index
+// pada kolom periode bisa dipakai, berbeda dengan YEAR()/MONTH())
+const rentangPeriodeRL312 = (periode) => {
+  const [tahun, bulan] = String(periode).split("-").map(Number);
+  const pad = (n) => String(n).padStart(2, "0");
+  const awal = `${tahun}-${pad(bulan)}-01`;
+  const akhir =
+    bulan === 12 ? `${tahun + 1}-01-01` : `${tahun}-${pad(bulan + 1)}-01`;
+  return [awal, akhir];
+};
+
+const WHERE_RS_PERIODE_RL312 =
+  "WHERE rl_tiga_titik_dua_belas_detail.rs_id IN ( ? ) " +
+  "AND rl_tiga_titik_dua_belas_detail.periode >= ? AND rl_tiga_titik_dua_belas_detail.periode < ? ";
+
+// Daftar kode RS (dari daftarKode) yang punya data pada periode tsb
+export const getRSBerdataRL312 = async (daftarKode, periode) => {
+  const [awal, akhir] = rentangPeriodeRL312(periode);
+  const rows = await databaseSIRS.query(
+    "SELECT DISTINCT rl_tiga_titik_dua_belas_detail.rs_id FROM rl_tiga_titik_dua_belas_detail " +
+      WHERE_RS_PERIODE_RL312 +
+      "ORDER BY rl_tiga_titik_dua_belas_detail.rs_id",
+    { type: QueryTypes.SELECT, replacements: [daftarKode, awal, akhir] }
+  );
+  return rows.map((r) => String(r.rs_id));
+};
+
+// Baris detail untuk beberapa RS (satu halaman); kolom sama dengan `get`
+export const getDetailRSRL312 = async (daftarKode, periode) => {
+  const [awal, akhir] = rentangPeriodeRL312(periode);
+  const sql =
+    "SELECT " +
+    "rl_tiga_titik_dua_belas_detail.id, " +
+    "rl_tiga_titik_dua_belas_detail.rs_id, " +
+    "rl_tiga_titik_dua_belas_detail.periode, " +
+    "rl_tiga_titik_dua_belas_spesialisasi.nama_spesialisasi, " +
+    KOLOM_ANGKA_RL312.map((k) => `rl_tiga_titik_dua_belas_detail.${k}`).join(", ") +
+    " FROM rl_tiga_titik_dua_belas_detail " +
+    "INNER JOIN rl_tiga_titik_dua_belas_spesialisasi " +
+    "ON rl_tiga_titik_dua_belas_spesialisasi.id = rl_tiga_titik_dua_belas_detail.rl_tiga_titik_dua_belas_spesialisasi_id " +
+    WHERE_RS_PERIODE_RL312 +
+    "ORDER BY rl_tiga_titik_dua_belas_detail.rs_id, rl_tiga_titik_dua_belas_detail.rl_tiga_titik_dua_belas_spesialisasi_id";
+  return databaseSIRS.query(sql, {
+    type: QueryTypes.SELECT,
+    replacements: [daftarKode, awal, akhir],
+  });
+};
+
+// Total seluruh RS terpilih (tidak terpengaruh pagination)
+export const getTotalRSRL312 = async (daftarKode, periode) => {
+  const [awal, akhir] = rentangPeriodeRL312(periode);
+  const rows = await databaseSIRS.query(
+    "SELECT " +
+      KOLOM_ANGKA_RL312.map(
+        (k) => `COALESCE(SUM(rl_tiga_titik_dua_belas_detail.${k}), 0) AS ${k}`
+      ).join(", ") +
+      " FROM rl_tiga_titik_dua_belas_detail " +
+      "INNER JOIN rl_tiga_titik_dua_belas_spesialisasi " +
+      "ON rl_tiga_titik_dua_belas_spesialisasi.id = rl_tiga_titik_dua_belas_detail.rl_tiga_titik_dua_belas_spesialisasi_id " +
+      WHERE_RS_PERIODE_RL312,
+    { type: QueryTypes.SELECT, replacements: [daftarKode, awal, akhir] }
+  );
+  const total = {};
+  KOLOM_ANGKA_RL312.forEach((k) => {
+    total[k] = Number(rows[0] ? rows[0][k] : 0);
+  });
+  return total;
+};
+
+// rs_id pemilik satu baris detail (untuk middleware cekAksesData)
+export const getRsIdDetailRL312 = async (id) => {
+  const rows = await databaseSIRS.query(
+    "SELECT rs_id FROM rl_tiga_titik_dua_belas_detail WHERE id = ? LIMIT 1",
+    { type: QueryTypes.SELECT, replacements: [id] }
+  );
+  return rows.length ? String(rows[0].rs_id) : null;
+};

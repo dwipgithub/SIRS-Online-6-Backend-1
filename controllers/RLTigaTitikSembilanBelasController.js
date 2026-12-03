@@ -4,56 +4,130 @@ import Joi from "joi";
 import {
   rlTigaTitikSembilanBelas,
   rlTigaTitikSembilanBelasDetail,
+  getRSBerdata,
+  getTotalRS,
+  getRsIdDetailRL319,
 } from "../models/RLTigaTitikSembilanBelas.js";
+import {
+  MAKS_RS_PER_HALAMAN,
+  RS_PER_HALAMAN_DEFAULT,
+  urutkanMenurutNama,
+  potongHalaman,
+  urutkanBarisPerRS,
+} from "../services/HalamanRS.js";
 import { golonganObatTigaTitikSembilanBelas } from "../models/GolonganObatTigaTitikSembilanBelas.js";
 
 //new
 
-// Done
-export const getDataRLTigaTitikSembilanBelas = (req, res) => {
-  let where = { rs_id: req.user.satKerId };
+// GET /apisirs6v2/rltigatitiksembilanbelas?rsId=A;B;C&tahun=2026&page=1&limit=10
+// (atau semuaWilayah=1&provinsiId=..|kabKotaId=.. sebagai ganti rsId)
+// RL tahunan: parameter periode = `tahun` (boleh kosong = semua tahun, seperti
+// perilaku lama). Daftar RS sudah divalidasi terhadap wilayah user oleh
+// middleware cekWilayahRS (req.aksesRS.kode). Pola sama dengan RL 3.2:
+// pagination per RS, total dihitung di database untuk seluruh RS terpilih.
+//
+// Bentuk `data` TETAP seperti sebelumnya (baris header berisi
+// rl_tiga_titik_sembilan_belas_details) karena endpoint ini juga dipakai
+// FormTambahRL319/FormUbahRL319; tiap header kini diberi rs_id & nama_rs.
+export const getDataRLTigaTitikSembilanBelas = async (req, res) => {
+  const schema = Joi.object({
+    rsId: Joi.string(),
+    semuaWilayah: Joi.string().valid("0", "1"),
+    provinsiId: Joi.string(),
+    kabKotaId: Joi.string(),
+    tahun: Joi.number().integer(),
+    page: Joi.number().integer().min(1),
+    limit: Joi.number().integer().min(1).max(MAKS_RS_PER_HALAMAN),
+  });
 
-  if (req.query.tahun) where.tahun = req.query.tahun;
-
-  rlTigaTitikSembilanBelas
-    .findAll({
-      attributes: ["id", "tahun"],
-      where: where,
-      include: {
-        model: rlTigaTitikSembilanBelasDetail,
-        include: {
-          model: golonganObatTigaTitikSembilanBelas,
-          attributes: ["id", "no", "nama"],
-          as: "golongan_obat_rl_tiga_titik_sembilan_belas",
-        },
-      },
-      order: [
-        [
-          rlTigaTitikSembilanBelasDetail,
-          {
-            model: golonganObatTigaTitikSembilanBelas,
-            as: "golongan_obat_rl_tiga_titik_sembilan_belas",
-          },
-          "no",
-          "ASC",
-        ],
-      ],
-    })
-    .then((results) => {
-      res.status(200).send({
-        status: true,
-        message: "data found",
-        data: results,
-      });
-    })
-    .catch((err) => {
-      res.status(422).send({
-        status: false,
-        message: err,
-      });
-      return;
+  const { error, value } = schema.validate(req.query);
+  if (error) {
+    res.status(400).send({
+      status: false,
+      message: error.details[0].message,
     });
+    return;
+  }
+
+  const page = value.page || 1;
+  const limit = value.limit || RS_PER_HALAMAN_DEFAULT;
+  const tahun = value.tahun != null ? value.tahun : null;
+  // Sumber utama: req.aksesRS dari middleware cekWilayahRS.
+  // Cadangan (hanya bila middleware belum terpasang di routes): pakai
+  // rsId dari query, atau kode RS user sendiri.
+  const kodeDipilih = req.aksesRS
+    ? req.aksesRS.kode
+    : String(req.query.rsId || req.user.satKerId).split(";").filter(Boolean);
+
+  if (!kodeDipilih.length) {
+    res.status(400).send({ status: false, message: "Rumah sakit belum dipilih" });
+    return;
+  }
+
+  try {
+    const [rsBerdata, total] = await Promise.all([
+      getRSBerdata(kodeDipilih, tahun),
+      getTotalRS(kodeDipilih, tahun),
+    ]);
+
+    const { urut, namaRS } = await urutkanMenurutNama(rsBerdata);
+    const { kodeHalaman, pagination } = potongHalaman(urut, kodeDipilih.length, page, limit);
+
+    const where = { rs_id: kodeHalaman };
+    if (tahun != null) where.tahun = tahun;
+
+    const results = kodeHalaman.length
+      ? await rlTigaTitikSembilanBelas.findAll({
+          attributes: ["id", "rs_id", "tahun"],
+          where: where,
+          include: {
+            model: rlTigaTitikSembilanBelasDetail,
+            include: {
+              model: golonganObatTigaTitikSembilanBelas,
+              attributes: ["id", "no", "nama"],
+              as: "golongan_obat_rl_tiga_titik_sembilan_belas",
+            },
+          },
+          order: [
+            ["tahun", "ASC"],
+            [
+              rlTigaTitikSembilanBelasDetail,
+              {
+                model: golonganObatTigaTitikSembilanBelas,
+                as: "golongan_obat_rl_tiga_titik_sembilan_belas",
+              },
+              "no",
+              "ASC",
+            ],
+          ],
+        })
+      : [];
+
+    const data = urutkanBarisPerRS(
+      results.map((r) => r.toJSON()),
+      kodeHalaman
+    ).map((row) => ({ ...row, nama_rs: namaRS(row.rs_id) }));
+
+    res.status(200).send({
+      status: true,
+      message: data.length ? "data found" : "data not found",
+      data: data,
+      rumahSakit: kodeHalaman.map((kode) => ({ kode, nama: namaRS(kode) })),
+      total: total,
+      pagination: pagination,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).send({
+      status: false,
+      message: "Gagal mengambil data RL 3.19",
+    });
+  }
 };
+
+// rs_id pemilik data detail (untuk middleware cekAksesData pada endpoint ber-:id:
+// DELETE /rltigatitiksembilanbelas/:id, GET & PATCH /rltigatitiksembilanbelasdetail/:id)
+export const cariRsIdRLTigaTitikSembilanBelas = async (id) => getRsIdDetailRL319(id);
 
 // Unknown
 export const getDataRLTigaTitikSembilanBelasDetailGolonganObat = (req, res) => {

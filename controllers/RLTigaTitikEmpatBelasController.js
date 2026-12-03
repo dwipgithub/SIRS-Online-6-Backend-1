@@ -4,73 +4,89 @@ import joiDate from "@joi/date"
 import { rlTigaTitikEmpatBelas, rlTigaTitikEmpatBelasDetail } from "../models/RLTigaTitikEmpatBelasModel.js";
 import { RLTigaTitikEmpatBelasJenisKegiatan } from "../models/RLTigaTitikEmpatBelasJenisKegiatanModel.js";
 import { periodeDariQuery } from "../services/Periode.js"
+import { getRSBerdataRL314, getDetailRSRL314, getTotalRSRL314, getRsIdDetailRL314 } from "../models/RLTigaTitikEmpatBelasModel.js";
+import { MAKS_RS_PER_HALAMAN, urutkanMenurutNama, potongHalaman, urutkanBarisPerRS } from "../services/HalamanRS.js"
 
-export const getDataRLTigaTitikEmpatBelasDetailKegiatan= (req, res) => {
-  const joi = Joi.extend(joiDate) 
+// GET /apisirs6v2/rltigatitikempatbelas?rsId=A;B;C&tahun=2026-1-01&page=1&limit=10
+// (atau semuaWilayah=1&provinsiId=..|kabKotaId=.. sebagai pengganti rsId)
+// Daftar RS diambil dari req.aksesRS.kode yang sudah divalidasi wilayahnya oleh
+// middleware cekWilayahRS (peran RS otomatis hanya RS sendiri). Pagination
+// dihitung per RS (bukan per baris) agar data satu RS tidak terpotong.
+// Bentuk tiap baris `data` sama dengan sebelumnya (id, rl_tiga_titik_empat_belas_id,
+// jumlah, rl_tiga_titik_empat_belas_jenis_kegiatan{id,no,nama}) ditambah rs_id & nama_rs.
+export const getDataRLTigaTitikEmpatBelasDetailKegiatan = async (req, res) => {
+  const joi = Joi.extend(joiDate)
   const schema = joi.object({
-      rsId: joi.string().required(),
-      tahun: joi.date().required(),
-      page: joi.number(),
-      limit: joi.number()
+    rsId: joi.string(),
+    semuaWilayah: joi.string().valid('0', '1'),
+    provinsiId: joi.string(),
+    kabKotaId: joi.string(),
+    tahun: joi.date().required(), // periode bulanan, mis. "2026-1-01"
+    page: joi.number().integer().min(1),
+    limit: joi.number().integer().min(1).max(MAKS_RS_PER_HALAMAN)
   })
   const { error, value } = schema.validate(req.query);
   if (error) {
-    res.status(404).send({
+    res.status(400).send({
       status: false,
       message: error.details[0].message,
     });
     return;
   }
 
+  const page = value.page || 1
+  const limit = value.limit || 10
+  const periode = periodeDariQuery(req.query.tahun)
+  // Fallback sementara bila middleware cekWilayahRS belum dipasang di routes:
+  // peran RS selalu memakai kode RS sendiri, peran lain memakai rsId dari query.
+  const kodeDipilih = req.aksesRS
+    ? req.aksesRS.kode
+    : req.user.jenisUserId == 4
+      ? [String(req.user.satKerId)]
+      : String(req.query.rsId || req.user.satKerId).split(';').filter(Boolean)
 
-  let whereClause = {}
-  if(req.user.jenisUserId == 4){
-    if(req.query.rsId != req.user.satKerId){
-      res.status(404).send({
-        status: false,
-        message: "Kode RS Tidak Sesuai",
-      });
-      return;
-    }
-    whereClause = {
-      rs_id: req.user.satKerId,
-      tahun: periodeDariQuery(req.query.tahun),
-    }
-  }else{
-    whereClause = {
-      rs_id: req.query.rsId,
-      tahun: periodeDariQuery(req.query.tahun),
-    }
-  }
+  try {
+    const [rsBerdata, total] = await Promise.all([
+      getRSBerdataRL314(kodeDipilih, periode),
+      getTotalRSRL314(kodeDipilih, periode)
+    ])
 
-  rlTigaTitikEmpatBelasDetail
-    .findAll({
-      attributes: ["id", "rl_tiga_titik_empat_belas_id", "jumlah"],
-      where: whereClause,
-      include: {
-        model: RLTigaTitikEmpatBelasJenisKegiatan,
-        attributes: ["id", "no", "nama"],
-        as: 'rl_tiga_titik_empat_belas_jenis_kegiatan',
-      },
-      order: [[{ model: RLTigaTitikEmpatBelasJenisKegiatan, as: 'rl_tiga_titik_empat_belas_jenis_kegiatan' }, "id", "ASC"]],
-    })
-    .then((results) => {
+    const { urut, namaRS } = await urutkanMenurutNama(rsBerdata)
+    const { kodeHalaman, pagination } = potongHalaman(urut, kodeDipilih.length, page, limit)
+    const rows = kodeHalaman.length ? await getDetailRSRL314(kodeHalaman, periode) : []
+    const data = urutkanBarisPerRS(rows, kodeHalaman).map((row) => ({
+      id: row.id,
+      rs_id: row.rs_id,
+      nama_rs: namaRS(row.rs_id),
+      rl_tiga_titik_empat_belas_id: row.rl_tiga_titik_empat_belas_id,
+      jumlah: row.jumlah,
+      rl_tiga_titik_empat_belas_jenis_kegiatan: {
+        id: row.jenis_kegiatan_id,
+        no: row.jenis_kegiatan_no,
+        nama: row.jenis_kegiatan_nama
+      }
+    }))
 
-      res.status(200).send({
-        status: true,
-        message: "data found",
-        data: results,
-      });
-    })
-    .catch((err) => {
-      console.error(err)
-      res.status(422).send({
-        status: false,
-        message: err,
-      });
-      return;
+    res.status(200).send({
+      status: true,
+      message: data.length ? "data found" : "data not found",
+      data: data,
+      rumahSakit: kodeHalaman.map((kode) => ({ kode, nama: namaRS(kode) })),
+      total: total,
+      pagination: pagination
     });
+  } catch (err) {
+    console.error(err)
+    res.status(500).send({
+      status: false,
+      message: "Gagal mengambil data RL 3.14",
+    });
+  }
 };
+
+// Pemilik (rs_id) satu baris detail RL 3.14, untuk middleware cekAksesData
+// pada endpoint /apisirs6v2/rltigatitikempatbelas/:id (GET/PATCH/DELETE)
+export const cariRsIdRLTigaTitikEmpatBelas = async (id) => getRsIdDetailRL314(id)
 
 export const getDataRLTigaTitikEmpatBelasById = (req, res) => {
   rlTigaTitikEmpatBelasDetail

@@ -163,6 +163,7 @@ export const show = (id, callback) => {
     const sql = 'SELECT ' +
         'rl_tiga_titik_dua_detail.id, ' +
         'rl_tiga_titik_dua_detail.rs_id, ' +
+        "DATE_FORMAT(rl_tiga_titik_dua_detail.periode, '%Y-%c') AS periode, " +
         'rl_tiga_titik_dua_jenis_pelayanan.nama as nama_jenis_pelayanan, ' +
         'rl_tiga_titik_dua_detail.pasien_awal_bulan, ' +
         'rl_tiga_titik_dua_detail.pasien_masuk, ' +
@@ -297,3 +298,36 @@ export const getTotalRS = async (daftarKode, periode) => {
     KOLOM_ANGKA_RL32.forEach((k) => { total[k] = Number(rows[0] ? rows[0][k] : 0) })
     return total
 }
+
+// ===================================================================
+// Data RL 3.2 dari SATUSEHAT (tabel cache; SEMENTARA BELUM DIPAKAI:
+// data SATUSEHAT hanya ditampilkan, tidak disimpan)
+// ===================================================================
+export const rlTigaTitikDuaSatusehat = databaseSIRS.define('rl_tiga_titik_dua_satusehat', {
+    id: { type: DataTypes.BIGINT.UNSIGNED, primaryKey: true, autoIncrement: true },
+    organization_id: { type: DataTypes.STRING },
+    bulan_laporan: { type: DataTypes.DATEONLY }, // tanggal 1 bulan laporan
+    jenis_pelayanan: { type: DataTypes.STRING },
+    code: { type: DataTypes.STRING },
+    pasien_awal_bulan: { type: DataTypes.INTEGER },
+    pasien_masuk: { type: DataTypes.INTEGER },
+    pasien_pindahan: { type: DataTypes.INTEGER },
+    pasien_dipindahkan: { type: DataTypes.INTEGER },
+    pasien_keluar_hidup: { type: DataTypes.INTEGER },
+    mati_lk_kurang_48_jam: { type: DataTypes.INTEGER },
+    mati_lk_lebih_sama_48_jam: { type: DataTypes.INTEGER },
+    mati_pr_kurang_48_jam: { type: DataTypes.INTEGER },
+    mati_pr_lebih_sama_48_jam: { type: DataTypes.INTEGER },
+    jumlah_lama_dirawat: { type: DataTypes.INTEGER },
+    pasien_akhir_bulan: { type: DataTypes.INTEGER },
+    jumlah_hari_perawatan: { type: DataTypes.INTEGER },
+    hari_vvip: { type: DataTypes.INTEGER },
+    hari_vip: { type: DataTypes.INTEGER },
+    hari_kelas_1: { type: DataTypes.INTEGER },
+    hari_kelas_2: { type: DataTypes.INTEGER },
+    hari_kelas_3: { type: DataTypes.INTEGER },
+    hari_kelas_khusus: { type: DataTypes.INTEGER },
+    alokasi_tempat_tidur_awal_bulan: { type: DataTypes.INTEGER },
+    created_at: { type: DataTypes.DATE },
+    modified_at: { type: DataTypes.DATE },
+}, { timestamps: false })

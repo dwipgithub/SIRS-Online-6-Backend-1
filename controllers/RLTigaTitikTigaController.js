@@ -1,6 +1,14 @@
+import { buatSatuSehatRL } from "../services/SatuSehatRL.js";
 import { databaseSIRS } from "../config/Database.js";
 
 import Joi from "joi";
+import { QueryTypes } from "sequelize";
+import {
+  MAKS_RS_PER_HALAMAN,
+  urutkanMenurutNama,
+  potongHalaman,
+  urutkanBarisPerRS,
+} from "../services/HalamanRS.js";
 import {
   rlTigaTitikTiga,
   rlTigaTitikTigaDetail,
@@ -9,51 +17,191 @@ import { jenisPelayananTigaTitikTiga } from "../models/JenisPelayananTigaTitikTi
 
 //new
 
-// Done
-export const getDataRLTigaTitikTiga = (req, res) => {
-  let where = { rs_id: req.user.satKerId };
+// Kolom angka RL 3.3 (urutan sama dengan tabel di frontend)
+const KOLOM_ANGKA_RL33 = [
+  "total_pasien_rujukan",
+  "total_pasien_non_rujukan",
+  "tlp_dirawat",
+  "tlp_dirujuk",
+  "tlp_pulang",
+  "m_igd_laki",
+  "m_igd_perempuan",
+  "doa_laki",
+  "doa_perempuan",
+  "luka_laki",
+  "luka_perempuan",
+  "false_emergency",
+];
 
-  if (req.query.tahun) where.tahun = req.query.tahun;
-  if (req.query.bulan) where.bulan = req.query.bulan;
+// Filter periode pada tabel header (tahun & bulan opsional, seperti sebelumnya)
+const filterPeriodeRL33 = (tahun, bulan) => {
+  let sql = "";
+  const nilai = [];
+  if (tahun) {
+    sql += "AND h.tahun = ? ";
+    nilai.push(Number(tahun));
+  }
+  if (bulan) {
+    sql += "AND h.bulan = ? ";
+    nilai.push(Number(bulan));
+  }
+  return { sql, nilai };
+};
 
-  rlTigaTitikTiga
-    .findAll({
-      attributes: ["id", "tahun", "bulan"],
-      where: where,
-      include: {
-        model: rlTigaTitikTigaDetail,
+// Kode RS (dari daftarKode) yang punya data RL 3.3 pada periode tsb
+const getRSBerdataRL33 = async (daftarKode, tahun, bulan) => {
+  const p = filterPeriodeRL33(tahun, bulan);
+  const rows = await databaseSIRS.query(
+    "SELECT DISTINCT h.rs_id FROM rl_tiga_titik_tiga h " +
+      "INNER JOIN rl_tiga_titik_tiga_detail d ON d.rl_tiga_titik_tiga_id = h.id " +
+      "WHERE h.rs_id IN ( ? ) " +
+      p.sql +
+      "ORDER BY h.rs_id",
+    { type: QueryTypes.SELECT, replacements: [daftarKode, ...p.nilai] }
+  );
+  return rows.map((r) => String(r.rs_id));
+};
+
+// Total seluruh RS terpilih (tidak terpengaruh pagination). Baris induk
+// (no "1" Bedah dan "2" Non Bedah) tidak ikut dijumlah karena nilainya sudah
+// merupakan jumlah dari sub-barisnya (sama dengan perhitungan di frontend).
+const getTotalRL33 = async (daftarKode, tahun, bulan) => {
+  const p = filterPeriodeRL33(tahun, bulan);
+  const rows = await databaseSIRS.query(
+    "SELECT " +
+      KOLOM_ANGKA_RL33.map((k) => `COALESCE(SUM(d.${k}), 0) AS ${k}`).join(", ") +
+      " FROM rl_tiga_titik_tiga h " +
+      "INNER JOIN rl_tiga_titik_tiga_detail d ON d.rl_tiga_titik_tiga_id = h.id " +
+      "INNER JOIN rl_tiga_titik_tiga_jenis_pelayanan jp ON jp.id = d.jenis_pelayanan_rl_tiga_titik_tiga_id " +
+      "WHERE h.rs_id IN ( ? ) AND jp.no NOT IN ('1', '2') " +
+      p.sql,
+    { type: QueryTypes.SELECT, replacements: [daftarKode, ...p.nilai] }
+  );
+  const total = {};
+  KOLOM_ANGKA_RL33.forEach((k) => {
+    total[k] = Number(rows[0] ? rows[0][k] : 0);
+  });
+  return total;
+};
+
+// GET /apisirs6v2/rltigatitiktiga?rsId=A;B;C&tahun=2026&bulan=1&page=1&limit=10
+// atau ?semuaWilayah=1&provinsiId=..|kabKotaId=..&tahun=..&bulan=..
+// Daftar RS sudah divalidasi wilayahnya oleh middleware cekWilayahRS
+// (req.aksesRS.kode). Pagination dihitung per RS.
+// Bentuk `data` TETAP seperti sebelumnya (header per RS per periode berisi
+// rl_tiga_titik_tiga_details) karena dipakai juga oleh FormUbahRL33 &
+// getParent di RL33Manual; setiap header dan detail kini membawa rs_id &
+// nama_rs.
+export const getDataRLTigaTitikTiga = async (req, res) => {
+  const schema = Joi.object({
+    rsId: Joi.string(),
+    semuaWilayah: Joi.string().valid("0", "1"),
+    provinsiId: Joi.string(),
+    kabKotaId: Joi.string(),
+    tahun: Joi.number().integer().min(1900),
+    bulan: Joi.number().integer().min(1).max(12),
+    page: Joi.number().integer().min(1),
+    limit: Joi.number().integer().min(1).max(MAKS_RS_PER_HALAMAN),
+  });
+
+  const { error, value } = schema.validate(req.query);
+  if (error) {
+    res.status(400).send({
+      status: false,
+      message: error.details[0].message,
+    });
+    return;
+  }
+
+  const page = value.page || 1;
+  const limit = value.limit || 10;
+  const { tahun, bulan } = value;
+  // Daftar RS dari middleware cekWilayahRS. Cadangan (bila middleware belum
+  // dipasang di routes): satu RS dari query rsId, atau RS milik user.
+  const kodeDipilih = req.aksesRS
+    ? req.aksesRS.kode
+    : [String(req.query.rsId || req.user.satKerId)];
+
+  try {
+    const [rsBerdata, total] = await Promise.all([
+      getRSBerdataRL33(kodeDipilih, tahun, bulan),
+      getTotalRL33(kodeDipilih, tahun, bulan),
+    ]);
+    const { urut, namaRS } = await urutkanMenurutNama(rsBerdata);
+    const { kodeHalaman, pagination } = potongHalaman(
+      urut,
+      kodeDipilih.length,
+      page,
+      limit
+    );
+
+    let headers = [];
+    if (kodeHalaman.length) {
+      const where = { rs_id: kodeHalaman }; // array -> IN (...)
+      if (tahun) where.tahun = tahun;
+      if (bulan) where.bulan = bulan;
+      headers = await rlTigaTitikTiga.findAll({
+        attributes: ["id", "rs_id", "tahun", "bulan"],
+        where: where,
         include: {
-          model: jenisPelayananTigaTitikTiga,
-          attributes: ["id", "no", "nama"],
-          as: "jenis_pelayanan_rl_tiga_titik_tiga",
-        },
-      },
-      order: [
-        [
-          rlTigaTitikTigaDetail,
-          {
+          model: rlTigaTitikTigaDetail,
+          required: true,
+          include: {
             model: jenisPelayananTigaTitikTiga,
+            attributes: ["id", "no", "nama"],
             as: "jenis_pelayanan_rl_tiga_titik_tiga",
           },
-          "no",
-          "ASC",
+        },
+        order: [
+          ["id", "ASC"],
+          [
+            rlTigaTitikTigaDetail,
+            {
+              model: jenisPelayananTigaTitikTiga,
+              as: "jenis_pelayanan_rl_tiga_titik_tiga",
+            },
+            "no",
+            "ASC",
+          ],
         ],
-      ],
-    })
-    .then((results) => {
-      res.status(200).send({
-        status: true,
-        message: "data found",
-        data: results,
       });
-    })
-    .catch((err) => {
-      res.status(422).send({
-        status: false,
-        message: err,
-      });
-      return;
+    }
+
+    const data = urutkanBarisPerRS(
+      headers.map((h) => h.toJSON()),
+      kodeHalaman
+    ).map((h) => ({
+      ...h,
+      nama_rs: namaRS(h.rs_id),
+      rl_tiga_titik_tiga_details: (h.rl_tiga_titik_tiga_details || []).map(
+        (d) => ({ ...d, rs_id: h.rs_id, nama_rs: namaRS(h.rs_id) })
+      ),
+    }));
+
+    res.status(200).send({
+      status: true,
+      message: data.length ? "data found" : "data not found",
+      data: data,
+      rumahSakit: kodeHalaman.map((kode) => ({ kode, nama: namaRS(kode) })),
+      total: total,
+      pagination: pagination,
     });
+  } catch (err) {
+    console.error(err);
+    res.status(500).send({
+      status: false,
+      message: "Gagal mengambil data RL 3.3",
+    });
+  }
+};
+
+// rs_id pemilik baris detail RL 3.3. Dipakai cekAksesData untuk
+// /rltigatitiktigadetail/:id (GET, PATCH) dan /rltigatitiktiga/:id (DELETE)
+export const cariRsIdRL33 = async (id) => {
+  const row = await rlTigaTitikTigaDetail.findByPk(id, {
+    attributes: ["rs_id"],
+  });
+  return row ? row.rs_id : null;
 };
 
 // Unknown
@@ -844,3 +992,47 @@ export const deleteDataRLTigaTitikTiga = async (req, res) => {
 //     });
 //   }
 // };
+
+// ===================================================================
+// Tab SATUSEHAT RL 3.3 (lihat services/SatuSehatRL.js untuk alur lengkap)
+// API: {{base_url}}/rl33?month_year=YYYY-MM&ihs_organization=.. (base_url = SATUSEHAT_BASE_URL)
+// Baris "TOTAL" dari SATUSEHAT tidak dipakai (total dihitung dari baris lain).
+// Kolom kategori disimpan (bagian kunci unik tabel) tetapi tidak ditampilkan.
+// ===================================================================
+const angkaRL33 = (nama) => [nama, nama, (x) => x[nama]];
+const satuSehatRL33 = buatSatuSehatRL({
+  kode: "rl33",
+  label: "RL 3.3",
+  path: "/rl33",
+  paramBulan: "month_year",
+  paramOrg: "ihs_organization",
+  daftar: (data) => data.data_pelayanan,
+  saring: (x) =>
+    String(x.jenis_pelayanan || "").toUpperCase() !== "TOTAL" &&
+    String(x.kategori || "").toUpperCase() !== "TOTAL",
+  tabel: "rl_tiga_titik_tiga_satusehat",
+  kolomBulan: "month_year",
+  kolomOrg: "ihs_organization",
+  teks: [
+    ["kategori", "kategori"],
+    ["jenis_pelayanan", "jenis_pelayanan"],
+  ],
+  angka: [
+    "total_pasien_rujukan",
+    "total_pasien_non_rujukan",
+    "tindak_lanjut_dirawat",
+    "tindak_lanjut_dirujuk",
+    "tindak_lanjut_pulang",
+    "mati_di_igd_laki_laki",
+    "mati_di_igd_perempuan",
+    "doa_laki_laki",
+    "doa_perempuan",
+    "luka_luka_laki_laki",
+    "luka_luka_perempuan",
+    "false_emergency",
+  ].map(angkaRL33),
+  kunci: ["kategori", "jenis_pelayanan"],
+});
+export const getRLTigaTitikTigaSatuSehat = satuSehatRL33.getTersimpan;
+export const getPratinjauRLTigaTitikTigaSatuSehat = satuSehatRL33.getPratinjau;
+export const simpanRLTigaTitikTigaSatuSehat = satuSehatRL33.simpan;

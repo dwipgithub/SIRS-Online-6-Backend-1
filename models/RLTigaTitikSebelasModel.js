@@ -155,3 +155,66 @@ JenisKegiatanRLTigaTitikSebelas.hasMany(rlTigaTitikSebelasDetail, {
 rlTigaTitikSebelasDetail.belongsTo(JenisKegiatanRLTigaTitikSebelas, {
   foreignKey: "rl_tiga_titik_sebelas_jenis_kegiatan_id",
 });
+
+// ===================================================================
+// Query untuk tampilan multi-RS dengan pagination per RS
+// (dipakai getRLTigaTitikSebelas; akses wilayah dicek middleware).
+// RL 3.11 tahunan: kolom `periode` berisi angka tahun.
+// ===================================================================
+
+const WHERE_RS_PERIODE_RL311 =
+  "WHERE rl_tiga_titik_sebelas_detail.rs_id IN ( ? ) " +
+  "AND rl_tiga_titik_sebelas_detail.periode = ? ";
+
+// Daftar kode RS (dari daftarKode) yang punya data pada tahun tsb
+export const getRSBerdataRL311 = async (daftarKode, tahun) => {
+  const rows = await databaseSIRS.query(
+    "SELECT DISTINCT rl_tiga_titik_sebelas_detail.rs_id FROM rl_tiga_titik_sebelas_detail " +
+      WHERE_RS_PERIODE_RL311 +
+      "ORDER BY rl_tiga_titik_sebelas_detail.rs_id",
+    { type: QueryTypes.SELECT, replacements: [daftarKode, Number(tahun)] }
+  );
+  return rows.map((r) => String(r.rs_id));
+};
+
+// Baris detail untuk beberapa RS (satu halaman); kolom sama dengan `get`
+export const getDetailRSRL311 = async (daftarKode, tahun) => {
+  const sql =
+    "SELECT " +
+    "rl_tiga_titik_sebelas_detail.id, " +
+    "rl_tiga_titik_sebelas_detail.rs_id, " +
+    "rl_tiga_titik_sebelas_detail.periode, " +
+    "rl_tiga_titik_sebelas_jenis_kegiatan.`no`, " +
+    "rl_tiga_titik_sebelas_jenis_kegiatan.id as jenis_kegiatan_id, " +
+    "rl_tiga_titik_sebelas_jenis_kegiatan.nama_jenis_kegiatan, " +
+    "rl_tiga_titik_sebelas_detail.jumlah " +
+    "FROM rl_tiga_titik_sebelas_detail " +
+    "INNER JOIN rl_tiga_titik_sebelas_jenis_kegiatan " +
+    "ON rl_tiga_titik_sebelas_jenis_kegiatan.id = rl_tiga_titik_sebelas_detail.rl_tiga_titik_sebelas_jenis_kegiatan_id " +
+    WHERE_RS_PERIODE_RL311 +
+    "ORDER BY rl_tiga_titik_sebelas_detail.rs_id, rl_tiga_titik_sebelas_detail.rl_tiga_titik_sebelas_jenis_kegiatan_id ASC";
+  return databaseSIRS.query(sql, {
+    type: QueryTypes.SELECT,
+    replacements: [daftarKode, Number(tahun)],
+  });
+};
+
+// Total jumlah seluruh RS terpilih (tidak terpengaruh pagination)
+export const getTotalRSRL311 = async (daftarKode, tahun) => {
+  const rows = await databaseSIRS.query(
+    "SELECT COALESCE(SUM(rl_tiga_titik_sebelas_detail.jumlah), 0) AS jumlah " +
+      "FROM rl_tiga_titik_sebelas_detail " +
+      WHERE_RS_PERIODE_RL311,
+    { type: QueryTypes.SELECT, replacements: [daftarKode, Number(tahun)] }
+  );
+  return { jumlah: Number(rows[0] ? rows[0].jumlah : 0) };
+};
+
+// rs_id pemilik satu baris detail (untuk middleware cekAksesData)
+export const getRsIdDetailRL311 = async (id) => {
+  const rows = await databaseSIRS.query(
+    "SELECT rs_id FROM rl_tiga_titik_sebelas_detail WHERE id = ? LIMIT 1",
+    { type: QueryTypes.SELECT, replacements: [id] }
+  );
+  return rows.length ? String(rows[0].rs_id) : null;
+};

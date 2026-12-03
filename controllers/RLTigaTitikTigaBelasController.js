@@ -4,7 +4,19 @@ import {
   rlTigaTitikTigaBelasHeader,
   get,
   show,
+  getRSBerdataRL313,
+  getDetailRSRL313,
+  getTotalRSRL313,
+  getRsIdDetailRL313,
 } from "../models/RLTigaTitikTigaBelasModel.js";
+import {
+  MAKS_RS_PER_HALAMAN,
+  RS_PER_HALAMAN_DEFAULT,
+  urutkanMenurutNama,
+  potongHalaman,
+  urutkanBarisPerRS,
+} from "../services/HalamanRS.js";
+
 
 import {
   JenisTindakanRLTigaTitikTigaBelasHeader,
@@ -12,6 +24,7 @@ import {
 } from "../models/RLTigaTitikTigaBelasJenisTindakanModel.js";
 
 import Joi from "joi";
+import joiDate from "@joi/date";
 
 export const insertDataRLTigaTitikTigaBelas = async (req, res) => {
   const schema = Joi.object({
@@ -98,12 +111,22 @@ export const insertDataRLTigaTitikTigaBelas = async (req, res) => {
   }
 };
 
-export const getRLTigaTitikTigaBelas = (req, res) => {
-  const schema = Joi.object({
-    rsId: Joi.string().required(),
-    periode: Joi.number().required(),
-    page: Joi.number(),
-    limit: Joi.number(),
+// GET /apisirs6v2/rltigatitiktigabelas?rsId=A;B;C&periode=2025&page=1&limit=10
+// (atau semuaWilayah=1&provinsiId=..|kabKotaId=..)
+// Daftar RS divalidasi terhadap wilayah user oleh middleware cekWilayahRS
+// (req.aksesRS.kode). Pagination dihitung per RS, bukan per baris, agar data
+// satu RS tidak terpotong di dua halaman. Total dihitung untuk seluruh RS
+// terpilih. Setiap baris berisi rs_id & nama_rs. RL 3.13 tahunan: periode = tahun.
+export const getRLTigaTitikTigaBelas = async (req, res) => {
+  const joi = Joi.extend(joiDate);
+  const schema = joi.object({
+    rsId: joi.string(),
+    semuaWilayah: joi.string().valid("0", "1"),
+    provinsiId: joi.string(),
+    kabKotaId: joi.string(),
+    periode: joi.number().integer().min(2000).max(9999).required(),
+    page: joi.number().integer().min(1),
+    limit: joi.number().integer().min(1).max(MAKS_RS_PER_HALAMAN),
   });
 
   const { error, value } = schema.validate(req.query);
@@ -116,15 +139,58 @@ export const getRLTigaTitikTigaBelas = (req, res) => {
     return;
   }
 
-  get(req, (err, results) => {
-    const message = results.length ? "data found" : "data not found";
+  const page = value.page || 1;
+  const limit = value.limit || RS_PER_HALAMAN_DEFAULT;
+  const periode = req.query.periode;
+  // Sementara (sebelum middleware cekWilayahRS dipasang di routes):
+  // tanpa req.aksesRS hanya satu RS — rsId dari query atau RS milik user.
+  const kodeDipilih = req.aksesRS
+    ? req.aksesRS.kode
+    : [String(req.query.rsId || req.user.satKerId)];
+
+  try {
+    const [rsBerdata, total] = await Promise.all([
+      getRSBerdataRL313(kodeDipilih, periode),
+      getTotalRSRL313(kodeDipilih, periode),
+    ]);
+
+    const { urut, namaRS } = await urutkanMenurutNama(rsBerdata);
+    const { kodeHalaman, pagination } = potongHalaman(
+      urut,
+      kodeDipilih.length,
+      page,
+      limit
+    );
+    const rows = kodeHalaman.length
+      ? await getDetailRSRL313(kodeHalaman, periode)
+      : [];
+    const data = urutkanBarisPerRS(rows, kodeHalaman).map((row) => ({
+      ...row,
+      rs_id: String(row.rs_id),
+      nama_rs: namaRS(row.rs_id),
+    }));
+
     res.status(200).send({
       status: true,
-      message: message,
-      data: results,
+      message: data.length ? "data found" : "data not found",
+      data: data,
+      rumahSakit: kodeHalaman.map((kode) => ({ kode, nama: namaRS(kode) })),
+      total: total,
+      pagination: pagination,
     });
-  });
+  } catch (err) {
+    console.error(err);
+    res.status(500).send({
+      status: false,
+      message: "Gagal mengambil data RL 3.13",
+    });
+  }
 };
+
+// Untuk middleware cekAksesData pada endpoint ber-:id
+// (GET/PATCH/DELETE /apisirs6v2/rltigatitiktigabelas/:id; id = id baris detail).
+// Mengembalikan rs_id pemilik data, atau null bila tidak ada.
+export const cariRsIdRLTigaTitikTigaBelas = async (id) => getRsIdDetailRL313(id);
 
 export const showRLTigaTitikTigaBelas = (req, res) => {
   show(req.params.id, (err, results) => {

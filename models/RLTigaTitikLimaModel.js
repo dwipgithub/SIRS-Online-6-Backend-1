@@ -50,6 +50,10 @@ export const rlTigaTitikLimaDetail = databaseSIRS.define('rl_tiga_titik_lima_det
 
 export const jenisKegiatan = databaseSIRS.define('jenis_kegiatan_rl_tiga_titik_lima', 
     {
+        // kolom `no` dipakai frontend untuk mengenali baris khusus (66/77/99)
+        no: {
+            type: DataTypes.STRING
+        },
         nama: {
             type: DataTypes.STRING
         }
