@@ -1,3 +1,4 @@
+import { buatSatuSehatRL } from "../services/SatuSehatRL.js";
 import { databaseSIRS } from "../config/Database.js";
 import {
   rlTigaTitikDuaBelasDetail,
@@ -398,3 +399,48 @@ export const deleteDataRLTigaTitikDuaBelas = async (req, res) => {
     });
   }
 };
+
+// ===================================================================
+// Tab SATUSEHAT RL 3.12 Pembedahan
+// API: {{base_url}}/rl312?bulan_laporan=YYYY-MM&organization_id=..
+//   data.spesialisasi[] -> satu baris per spesialisasi (baris TOTAL tidak disimpan)
+// Tabel rl_tiga_titik_dua_belas_satusehat, kunci unik
+//   (organization_id, bulan_laporan, spesialisasi_id) -> mode upsert.
+// Nama spesialisasi & nama RS ikut disimpan apa adanya dari SATUSEHAT.
+// ===================================================================
+const satuSehatRL312 = buatSatuSehatRL({
+  kode: "rl312",
+  label: "RL 3.12",
+  path: "/rl312",
+  paramBulan: "bulan_laporan",
+  paramOrg: "organization_id",
+  daftar: (data) =>
+    (data.spesialisasi || []).map((x) => ({
+      ...x,
+      spesialisasi_id: x.spesialisasi_id == null ? "" : String(x.spesialisasi_id).trim(),
+      nama_spesialisasi: String(x.nama_spesialisasi || "").slice(0, 100),
+      organization_name: String(data.organization_name || "").slice(0, 100),
+    })),
+  saring: (x) =>
+    x.spesialisasi_id !== "" && x.nama_spesialisasi.toUpperCase() !== "TOTAL",
+  tabel: "rl_tiga_titik_dua_belas_satusehat",
+  kolomBulan: "bulan_laporan",
+  kolomOrg: "organization_id",
+  teks: [
+    ["spesialisasi_id", "spesialisasi_id"],
+    ["nama_spesialisasi", "nama_spesialisasi"],
+    ["organization_name", "organization_name"],
+  ],
+  angka: [
+    ["khusus", "khusus", (x) => x.khusus],
+    ["besar", "besar", (x) => x.besar],
+    ["sedang", "sedang", (x) => x.sedang],
+    ["kecil", "kecil", (x) => x.kecil],
+    ["total", "total", (x) => x.total],
+  ],
+  kunci: ["spesialisasi_id"],
+  modeSimpan: "upsert",
+});
+export const getRLTigaTitikDuaBelasSatuSehat = satuSehatRL312.getTersimpan;
+export const getPratinjauRLTigaTitikDuaBelasSatuSehat = satuSehatRL312.getPratinjau;
+export const simpanRLTigaTitikDuaBelasSatuSehat = satuSehatRL312.simpan;

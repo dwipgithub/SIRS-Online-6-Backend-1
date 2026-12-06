@@ -112,7 +112,7 @@ export const buatSatuSehatRL = (k) => {
       { type: QueryTypes.SELECT, replacements: [org, await nilaiDb(bulan)] }
     );
     const disimpan = rows.reduce((t, r) => {
-      const w = r.modified_at || r.created_at;
+      const w = r.modified_at || r.updated_at || r.created_at;
       return w && (!t || new Date(w) > new Date(t)) ? w : t;
     }, null);
     return { rows: rows.map(dariDb), disimpan };
@@ -178,7 +178,7 @@ export const buatSatuSehatRL = (k) => {
         data = urutkanBarisPerRS(
           baris.map((r) => {
             const rs_id = kodeDariOrg.get(String(r[k.kolomOrg]));
-            return { ...dariDb(r), rs_id, nama_rs: namaRS(rs_id), organization_id: String(r[k.kolomOrg]), disimpan: r.modified_at || r.created_at };
+            return { ...dariDb(r), rs_id, nama_rs: namaRS(rs_id), organization_id: String(r[k.kolomOrg]), disimpan: r.modified_at || r.updated_at || r.created_at };
           }),
           kodeHalaman
         );

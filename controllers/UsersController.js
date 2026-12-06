@@ -6,6 +6,10 @@ import jsonWebToken from "jsonwebtoken";
 import Joi from "joi";
 import passwordValidator from "password-validator";
 import { Sequelize } from "sequelize";
+
+// Cookie hanya lewat HTTPS. Untuk server staging yang masih HTTP biasa,
+// isi COOKIE_SECURE=false di .env (bila tidak, browser menolak cookie login).
+const COOKIE_SECURE = process.env.COOKIE_SECURE !== "false";
 const Op = Sequelize.Op;
 
 export const getUser = (req, res) => {
@@ -241,14 +245,14 @@ export const loginSSO = async (req, res) => {
                 res.cookie("refreshToken", refreshToken, {
                   httpOnly: true,
                   sameSite: 'Strict',
-                  secure: true, 
+                  secure: COOKIE_SECURE,
                   maxAge: 6 * 60 * 60 * 1000
                 });
                 const csrfToken = crypto.randomUUID();
                 res.cookie("XSRF-TOKEN", csrfToken, {
                   httpOnly: true,
                   sameSite: "Strict", // atau 'Lax' tergantung kebutuhan
-                  secure: true,
+                  secure: COOKIE_SECURE,
                 });
                 res.status(201).send({
                   status: true,
@@ -410,7 +414,7 @@ export const loginSSOAdmin = async (req, res) => {
 export const logout = (req, res) => {
   // Selalu hapus semua cookie sesi, walaupun refreshToken sudah tidak ada,
   // agar tidak ada sisa cookie (XSRF-TOKEN / connect.sid) setelah logout.
-  const cookieOptions = { path: "/", httpOnly: true, secure: true };
+  const cookieOptions = { path: "/", httpOnly: true, secure: COOKIE_SECURE };
   res.clearCookie("refreshToken", { ...cookieOptions, sameSite: "Strict" });
   res.clearCookie("XSRF-TOKEN", { ...cookieOptions, sameSite: "Strict" });
   res.clearCookie("connect.sid", cookieOptions);

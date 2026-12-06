@@ -4,5 +4,6 @@
 # misc
 .DS_Store
 .env
+# file .env lain (.env.docker, .env.k8s, .env.staging, ...) berisi rahasia
+.env.*
 request.rest
-package-lock.json

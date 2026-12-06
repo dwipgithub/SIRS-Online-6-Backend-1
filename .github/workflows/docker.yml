@@ -1,0 +1,57 @@
+# Build image Docker backend di server GitHub, lalu push ke Docker Hub.
+# Jalankan dari tab Actions -> "Build image Docker backend" -> Run workflow.
+# Butuh secret repo: DOCKERHUB_USERNAME dan DOCKERHUB_TOKEN
+# (Settings -> Secrets and variables -> Actions).
+# .env TIDAK dibutuhkan saat build; isinya diberikan di server lewat --env-file
+# (Docker) atau Secret (Kubernetes).
+name: Build image Docker backend
+
+on:
+  workflow_dispatch:
+    inputs:
+      versi:
+        description: "Tag image, mis. 5.1 (hasil: dwipdocker/sirs-backend:<versi>)"
+        required: true
+        type: string
+      platform:
+        description: "amd64 = server Ubuntu; tambah arm64 agar juga jalan native di MacBook (build lebih lama)"
+        required: true
+        type: choice
+        default: linux/amd64
+        options:
+          - linux/amd64
+          - linux/amd64,linux/arm64
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ambil kode
+        uses: actions/checkout@v4
+
+      - name: Siapkan QEMU (untuk arm64)
+        if: contains(inputs.platform, 'arm64')
+        uses: docker/setup-qemu-action@v3
+
+      - name: Siapkan Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login ke Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build & push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: ${{ inputs.platform }}
+          push: true
+          tags: dwipdocker/sirs-backend:${{ inputs.versi }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Ringkasan
+        run: |
+          echo "Image: dwipdocker/sirs-backend:${{ inputs.versi }} (${{ inputs.platform }})" >> "$GITHUB_STEP_SUMMARY"

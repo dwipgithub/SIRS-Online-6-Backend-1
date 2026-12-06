@@ -402,7 +402,12 @@ import {
   getPratinjauRLTigaTitikSebelasSatuSehat,
   simpanRLTigaTitikSebelasSatuSehat,
 } from "../controllers/RLTigaTitikSebelasController.js";
-import { cariRsIdRLTigaTitikDuaBelas } from "../controllers/RLTigaTitikDuaBelasController.js";
+import {
+  cariRsIdRLTigaTitikDuaBelas,
+  getRLTigaTitikDuaBelasSatuSehat,
+  getPratinjauRLTigaTitikDuaBelasSatuSehat,
+  simpanRLTigaTitikDuaBelasSatuSehat,
+} from "../controllers/RLTigaTitikDuaBelasController.js";
 import { cariRsIdRLTigaTitikTigaBelas } from "../controllers/RLTigaTitikTigaBelasController.js";
 import { cariRsIdRLTigaTitikEmpatBelas } from "../controllers/RLTigaTitikEmpatBelasController.js";
 import { cariRsIdRLTigaTitikLimaBelas } from "../controllers/RLTigaTitikLimaBelasController.js";
@@ -1110,6 +1115,27 @@ router.post(
   verifyToken,
   hanyaPeran(PERAN.RS),
   simpanRLTigaTitikSebelasSatuSehat
+);
+
+// RL 3.12 tab SATUSEHAT
+router.get(
+  "/apisirs6v2/rltigatitikduabelassatusehat",
+  verifyToken,
+  cekWilayahRS,
+  getRLTigaTitikDuaBelasSatuSehat
+);
+router.get(
+  "/apisirs6v2/rltigatitikduabelassatusehat/pratinjau",
+  verifyToken,
+  hanyaPeran(PERAN.RS),
+  getPratinjauRLTigaTitikDuaBelasSatuSehat
+);
+router.post(
+  "/apisirs6v2/rltigatitikduabelassatusehat",
+  verifyCsrfToken,
+  verifyToken,
+  hanyaPeran(PERAN.RS),
+  simpanRLTigaTitikDuaBelasSatuSehat
 );
 router.get(
   "/apisirs6v2/rltigatitiksebelas",
