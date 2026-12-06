@@ -1,26 +1,47 @@
 # Build image Docker backend di server GitHub, lalu push ke Docker Hub.
-# Jalankan dari tab Actions -> "Build image Docker backend" -> Run workflow.
+#
+# Cara memakai:
+#   1. Otomatis (rilis): buat tag git versi dari branch main, lalu push tag-nya
+#        git tag v5.3
+#        git push origin v5.3
+#      -> image dwipdocker/sirs-backend:5.3 dan :latest (amd64 + arm64)
+#   2. Manual: tab Actions -> "Build image Docker backend" -> Run workflow,
+#      isi versi -> image dwipdocker/sirs-backend:<versi> (tanpa :latest)
+#   Push commit biasa TIDAK memicu build.
+#
 # Butuh secret repo: DOCKERHUB_USERNAME dan DOCKERHUB_TOKEN
-# (Settings -> Secrets and variables -> Actions).
+# (Settings -> Secrets and variables -> Actions -> Repository secrets).
 # .env TIDAK dibutuhkan saat build; isinya diberikan di server lewat --env-file
 # (Docker) atau Secret (Kubernetes).
 name: Build image Docker backend
 
 on:
+  push:
+    tags: ["v[0-9]*"]
   workflow_dispatch:
     inputs:
       versi:
-        description: "Tag image, mis. 5.1 (hasil: dwipdocker/sirs-backend:<versi>)"
+        description: "Tag image, mis. 5.3-uji (hasil: dwipdocker/sirs-backend:<versi>)"
         required: true
         type: string
       platform:
         description: "amd64 = server Ubuntu; tambah arm64 agar juga jalan native di MacBook (build lebih lama)"
         required: true
         type: choice
-        default: linux/amd64
+        default: linux/amd64,linux/arm64
         options:
-          - linux/amd64
           - linux/amd64,linux/arm64
+          - linux/amd64
+
+# Tag yang sama di-push ulang: batalkan build lama yang belum selesai
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE: dwipdocker/sirs-backend
+  # Build dari tag selalu dua platform; build manual sesuai pilihan
+  PLATFORM: ${{ inputs.platform || 'linux/amd64,linux/arm64' }}
 
 jobs:
   build:
@@ -28,9 +49,50 @@ jobs:
     steps:
       - name: Ambil kode
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # perlu riwayat lengkap untuk cek asal tag
+
+      # Image versi resmi hanya boleh dari commit yang ada di branch main
+      - name: Cek tag berasal dari main
+        if: github.ref_type == 'tag'
+        run: |
+          if git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "Tag ${GITHUB_REF_NAME} berada di branch main"
+          else
+            echo "::error::Tag ${GITHUB_REF_NAME} menempel pada commit yang bukan bagian dari branch main. Buat tag dari main."
+            exit 1
+          fi
+
+      # Username boleh disimpan sebagai Secret atau Variable (tidak rahasia);
+      # token WAJIB sebagai Secret.
+      - name: Cek secret Docker Hub
+        env:
+          U: ${{ secrets.DOCKERHUB_USERNAME || vars.DOCKERHUB_USERNAME }}
+          T: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          ok=1
+          if [ -z "$U" ]; then echo "::error::DOCKERHUB_USERNAME tidak ditemukan (bukan Repository secret/variable di tab Actions repo ini)"; ok=0; fi
+          if [ -z "$T" ]; then echo "::error::DOCKERHUB_TOKEN tidak ditemukan (harus Repository secret di Settings > Secrets and variables > Actions > tab Secrets)"; ok=0; fi
+          [ "$ok" = 1 ] && echo "Secret ditemukan: username=$U, token=(${#T} karakter)"
+          [ "$ok" = 1 ]
+
+      # Label image:
+      #   push tag v5.3  -> 5.3 + latest
+      #   Run workflow   -> versi yang diketik
+      - name: Tentukan label image
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          flavor: |
+            latest=false
+          tags: |
+            type=match,pattern=v(.*),group=1,enable=${{ github.ref_type == 'tag' }}
+            type=raw,value=latest,enable=${{ github.ref_type == 'tag' }}
+            type=raw,value=${{ inputs.versi }},enable=${{ github.event_name == 'workflow_dispatch' }}
 
       - name: Siapkan QEMU (untuk arm64)
-        if: contains(inputs.platform, 'arm64')
+        if: contains(env.PLATFORM, 'arm64')
         uses: docker/setup-qemu-action@v3
 
       - name: Siapkan Docker Buildx
@@ -39,19 +101,27 @@ jobs:
       - name: Login ke Docker Hub
         uses: docker/login-action@v3
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          username: ${{ secrets.DOCKERHUB_USERNAME || vars.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Build & push image
         uses: docker/build-push-action@v6
         with:
           context: .
-          platforms: ${{ inputs.platform }}
+          platforms: ${{ env.PLATFORM }}
           push: true
-          tags: dwipdocker/sirs-backend:${{ inputs.versi }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
       - name: Ringkasan
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
         run: |
-          echo "Image: dwipdocker/sirs-backend:${{ inputs.versi }} (${{ inputs.platform }})" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "### Image berhasil di-push (${PLATFORM})"
+            echo '```'
+            echo "$TAGS"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
