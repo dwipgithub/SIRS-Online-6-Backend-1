@@ -1,4 +1,5 @@
 import axios from "axios";
+import { BATAS_WAKTU } from "../config/AksesLuar.js";
 import dotenv from "dotenv";
 import { ambilProfilRS } from "./ApiFaskesService.js";
 import { ambilInfoRS } from "./WilayahRSService.js";
@@ -10,7 +11,7 @@ dotenv.config();
 //   header X-API-Key: SATUSEHAT_API_KEY
 // Base URL & API key HANYA dari .env (tidak boleh dari parameter request).
 
-const TIMEOUT_MS = 30000;
+const TIMEOUT_MS = BATAS_WAKTU.SATUSEHAT;
 const TTL_ORG_MS = 6 * 60 * 60 * 1000; // organization_id jarang berubah
 
 const baseUrl = () =>

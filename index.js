@@ -1,3 +1,5 @@
+// Harus paling awal: DNS hanya IPv4 untuk akses keluar (lihat file ini)
+import "./config/AksesLuar.js";
 import express from "express";
 import session from "express-session";
 import {} from "dotenv/config";

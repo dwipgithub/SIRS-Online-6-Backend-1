@@ -6,6 +6,59 @@ import jsonWebToken from "jsonwebtoken";
 import Joi from "joi";
 import passwordValidator from "password-validator";
 import { Sequelize } from "sequelize";
+import {
+  BATAS_WAKTU,
+  catatGagalLuar,
+  jenisGagalLuar,
+} from "../config/AksesLuar.js";
+
+// Cek token SSO ke server SSO dengan batas waktu.
+// Hasil: { email } bila berhasil, atau { status, message } untuk dikirim
+// ke pengguna (detail teknis ditulis ke log, bukan ke pengguna).
+const cekTokenSSO = async (urlDasar, token, layanan) => {
+  const mulai = Date.now();
+  try {
+    const response = await axios.get(urlDasar, {
+      params: { value: token, serviceProviderId: "UfXjipowQNdlVoeU3lpE" },
+      timeout: BATAS_WAKTU.SSO,
+    });
+    const email = response.data && response.data.data && response.data.data.email;
+    if (!email) {
+      console.error(`[${layanan}] jawaban SSO tanpa email (${Date.now() - mulai} ms)`);
+      return {
+        status: 401,
+        message: "Sesi login SSO tidak valid atau sudah kedaluwarsa. Silakan login ulang.",
+      };
+    }
+    return { email };
+  } catch (error) {
+    catatGagalLuar(layanan, error, mulai);
+    const jenis = jenisGagalLuar(error);
+    if (jenis === "timeout") {
+      return {
+        status: 504,
+        message: "Server SSO tidak merespons. Silakan coba beberapa saat lagi.",
+      };
+    }
+    if (jenis === "koneksi") {
+      return {
+        status: 502,
+        message: "Tidak dapat terhubung ke server SSO. Silakan coba beberapa saat lagi.",
+      };
+    }
+    // SSO menjawab dengan status error
+    if (error.response.status >= 500) {
+      return {
+        status: 502,
+        message: "Server SSO sedang bermasalah. Silakan coba beberapa saat lagi.",
+      };
+    }
+    return {
+      status: 401,
+      message: "Sesi login SSO tidak valid atau sudah kedaluwarsa. Silakan login ulang.",
+    };
+  }
+};
 
 // Cookie hanya lewat HTTPS. Untuk server staging yang masih HTTP biasa,
 // isi COOKIE_SECURE=false di .env (bila tidak, browser menolak cookie login).
@@ -170,18 +223,17 @@ export const login = async (req, res) => {
 export const loginSSO = async (req, res) => {
   const token = req.query.token;
   try {
-    const response = await axios.get(
-      "https://akun-yankes.kemkes.go.id/sso/v1/token?value=" +
-        token +
-        "&serviceProviderId=UfXjipowQNdlVoeU3lpE"
+    // Server SSO internal (pengembangan): http://192.168.50.86/sso/v1/token
+    const sso = await cekTokenSSO(
+      "https://akun-yankes.kemkes.go.id/sso/v1/token",
+      token,
+      "SSO"
     );
-
-    // const response = await axios.get(
-    //   "http://192.168.50.86/sso/v1/token?value=" +
-    //     token +
-    //     "&serviceProviderId=UfXjipowQNdlVoeU3lpE"
-    // );
-    const email_sso = response.data.data.email;
+    if (!sso.email) {
+      res.status(sso.status).send({ status: false, message: sso.message });
+      return;
+    }
+    const email_sso = sso.email;
 
     users_sso
       .findAll({
@@ -291,22 +343,19 @@ export const loginSSO = async (req, res) => {
 
 export const loginSSOAdmin = async (req, res) => {
   const token = req.query.token;
-  //   console.log(token);
 
   try {
-    // const response = await axios.get(
-    //   "https://akun-yankes.kemkes.go.id/sso/v1/token?value=" +
-    //     token +
-    //     "&serviceProviderId=UfXjipowQNdlVoeU3lpE"
-    // );
-
-    const response = await axios.get(
-      "http://192.168.50.86/sso/v1/token?value=" +
-        token +
-        "&serviceProviderId=UfXjipowQNdlVoeU3lpE"
+    // Server SSO publik: https://akun-yankes.kemkes.go.id/sso/v1/token
+    const sso = await cekTokenSSO(
+      "http://192.168.50.86/sso/v1/token",
+      token,
+      "SSO admin"
     );
-
-    const email_sso = response.data.data.email;
+    if (!sso.email) {
+      res.status(sso.status).send({ status: false, message: sso.message });
+      return;
+    }
+    const email_sso = sso.email;
 
     users_sso
       .findAll({

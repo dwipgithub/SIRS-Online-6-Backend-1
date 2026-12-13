@@ -1,4 +1,5 @@
 import axios from "axios";
+import { BATAS_WAKTU } from "../config/AksesLuar.js";
 import dotenv from "dotenv";
 dotenv.config();
 
@@ -19,7 +20,8 @@ dotenv.config();
 
 const BASE_URL = process.env.API_FASKES;
 const LIMIT_PER_HALAMAN = 1000;
-const TIMEOUT_MS = 30000;
+// Gagal/lambat -> WilayahRSService memakai data cadangan dari database
+const TIMEOUT_MS = BATAS_WAKTU.API_FASKES;
 
 let token = null;
 let tokenKedaluwarsa = 0;
@@ -34,8 +36,8 @@ const ambilToken = async () => {
       .post(
         `${BASE_URL}/faskes/login`,
         {
-          userName: process.env.username_API_FASKES,
-          password: process.env.password_API_FASKES,
+          userName: process.env.USERNAME_API_FASKES,
+          password: process.env.PASSWORD_API_FASKES,
         },
         { headers: { "Content-Type": "application/json" }, timeout: TIMEOUT_MS }
       )
