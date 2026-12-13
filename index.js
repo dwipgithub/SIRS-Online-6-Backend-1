@@ -20,11 +20,15 @@ try {
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
+// Login memakai JWT (cookie refreshToken), bukan session. Session tidak diisi
+// apa pun, jadi saveUninitialized: false: session kosong tidak disimpan di
+// memori (MemoryStore) dan cookie connect.sid tidak dibuat untuk tiap
+// pengunjung. Sebelumnya (true) memori bertambah terus untuk tiap pengunjung baru.
 app.use(
   session({
     secret: "a8d2c9b6-61f2-4e7a-a8cf-7f7d9a8978e4",
     resave: false,
-    saveUninitialized: true,
+    saveUninitialized: false,
     cookie: { secure: process.env.COOKIE_SECURE !== "false" }, // lihat COOKIE_SECURE di UsersController.js
   })
 );

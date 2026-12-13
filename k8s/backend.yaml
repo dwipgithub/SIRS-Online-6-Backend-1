@@ -34,9 +34,15 @@ spec:
       labels:
         app: backend
     spec:
+      # Login ke Docker Hub untuk pull image (token Read-only server).
+      # Dibuat sekali di server:
+      #   kubectl create secret docker-registry dockerhub -n sirs \
+      #     --docker-username=dwipdocker --docker-password=<token>
+      imagePullSecrets:
+        - name: dockerhub
       containers:
         - name: backend
-          image: dwipdocker/sirs-backend:5.3
+          image: dwipdocker/sirs-online-6-backend-1:1.0
           imagePullPolicy: IfNotPresent
           envFrom:
             - secretRef:
