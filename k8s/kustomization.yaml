@@ -1,5 +1,8 @@
 # Deploy backend SIRS dengan SATU perintah (dari folder S-6.3-Backend):
 #   kubectl apply -k k8s/
+#
+# Rilis versi baru: cukup ubah newTag di bagian "images" di bawah,
+# lalu kubectl apply -k k8s/  (backend.yaml tidak perlu diubah).
 # Hapus semuanya:
 #   kubectl delete -k k8s/
 #
@@ -19,3 +22,9 @@ secretGenerator:
   - name: sirs-backend-env
     envs:
       - .env.k8s
+
+# Versi image backend yang dijalankan. Harus sudah ada di Docker Hub
+# (dibuat CI dari tag git v<versi>).
+images:
+  - name: dwipdocker/sirs-online-6-backend-1
+    newTag: "1.0.1"

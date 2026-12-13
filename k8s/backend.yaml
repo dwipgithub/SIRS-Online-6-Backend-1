@@ -4,7 +4,8 @@
 #   kubectl apply -k k8s/
 # yang sekaligus membuat Secret "sirs-backend-env" dari k8s/.env.k8s
 # (lihat kustomization.yaml).
-# Ganti versi: ubah baris "image:" lalu kubectl apply -k k8s/
+# Ganti versi: ubah newTag di kustomization.yaml (BUKAN di file ini),
+# lalu kubectl apply -k k8s/
 
 # 1) Namespace: "folder" untuk semua objek SIRS
 apiVersion: v1
@@ -42,7 +43,8 @@ spec:
         - name: dockerhub
       containers:
         - name: backend
-          image: dwipdocker/sirs-online-6-backend-1:1.0
+          # Tanpa nomor versi: versi diisi dari newTag di kustomization.yaml
+          image: dwipdocker/sirs-online-6-backend-1
           imagePullPolicy: IfNotPresent
           envFrom:
             - secretRef:
