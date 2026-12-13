@@ -328,6 +328,7 @@ import { getRLLimatitikTiga } from "../controllers/RLLimaTitikTigaController.js"
 import { insertValidasi } from "../controllers/ValidasiController.js";
 
 import { getStatusSatset } from "../controllers/StatusSatset.js";
+import { getTabMenuRL } from "../controllers/TabMenuRLController.js";
 
 // Akses berdasarkan peran & wilayah (lihat config/peran.js, middleware/AksesRL.js)
 import { PERAN } from "../config/peran.js";
@@ -454,6 +455,7 @@ router.get("/apisirs6v2/kabkota", verifyToken, getKabKota);
 router.get("/apisirs6v2/kabkota/:id", verifyToken, showKabKota);
 
 router.get("/apisirs6v2/status-satset", verifyToken, getStatusSatset);
+router.get("/apisirs6v2/tab-menu-rl", verifyToken, getTabMenuRL);
 
 // RL 3.1
 router.get("/apisirs6v2/rltigatitiksatu", verifyToken,
