@@ -1,0 +1,21 @@
+# Deploy backend SIRS dengan SATU perintah (dari folder S-6.3-Backend):
+#   kubectl apply -k k8s/
+# Hapus semuanya:
+#   kubectl delete -k k8s/
+#
+# Isi .env diambil dari k8s/.env.k8s (diabaikan git, jangan di-commit).
+# Kalau .env.k8s diubah, cukup jalankan "kubectl apply -k k8s/" lagi:
+# Secret baru dibuat dan pod backend otomatis di-restart.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: sirs
+
+resources:
+  - backend.yaml
+  - ingress.yaml # butuh Ingress Controller Traefik (bawaan k3s; di Mac dipasang lewat Helm)
+
+secretGenerator:
+  - name: sirs-backend-env
+    envs:
+      - .env.k8s

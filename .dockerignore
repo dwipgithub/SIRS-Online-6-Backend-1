@@ -5,3 +5,4 @@ logs
 .env.*
 Dockerfile
 .dockerignore
+k8s

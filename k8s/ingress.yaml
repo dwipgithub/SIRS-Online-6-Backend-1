@@ -1,0 +1,35 @@
+# Aturan reverse proxy (dibaca Traefik), padanan nginx:
+#   location /apisirs6v2/ { proxy_pass http://backend:5001; }
+#
+# Hasilnya backend bisa diakses tanpa port-forward dan tanpa :5001, mis.
+#   http://localhost/apisirs6v2/login        (MacBook)
+#   http://<IP-server>/apisirs6v2/login      (server k3s)
+#
+# Tanpa "host", aturan berlaku untuk alamat apa pun (localhost, IP, domain).
+# Nanti untuk domain, tambahkan "host: sirs6.kemkes.go.id" di bawah "rules".
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: sirs
+  namespace: sirs
+spec:
+  ingressClassName: traefik
+  rules:
+    - http:
+        paths:
+          # /apisirs6v2 dan semua turunannya -> Service backend port 5001
+          - path: /apisirs6v2
+            pathType: Prefix
+            backend:
+              service:
+                name: backend
+                port:
+                  number: 5001
+          # Nanti untuk frontend:
+          # - path: /v3
+          #   pathType: Prefix
+          #   backend:
+          #     service:
+          #       name: frontend
+          #       port:
+          #         number: 80

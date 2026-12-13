@@ -1,0 +1,79 @@
+# Backend SIRS 6.3 di Kubernetes.
+#
+# Jangan di-apply sendiri; gunakan (dari folder S-6.3-Backend):
+#   kubectl apply -k k8s/
+# yang sekaligus membuat Secret "sirs-backend-env" dari k8s/.env.k8s
+# (lihat kustomization.yaml).
+# Ganti versi: ubah baris "image:" lalu kubectl apply -k k8s/
+
+# 1) Namespace: "folder" untuk semua objek SIRS
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: sirs
+---
+# 2) Deployment: menjalankan pod backend dari image Docker Hub
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: sirs
+  labels:
+    app: backend
+spec:
+  # Wajib 1: draft pratinjau RL 4.1/5.1 disimpan di memori pod
+  replicas: 1
+  # Pod lama dimatikan dulu sebelum pod baru jalan (tidak pernah ada 2 pod)
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+    spec:
+      containers:
+        - name: backend
+          image: dwipdocker/sirs-backend:5.3
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - secretRef:
+                name: sirs-backend-env
+          ports:
+            - name: http
+              containerPort: 5001
+          # Siap menerima request kalau port 5001 sudah terbuka
+          readinessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          # Restart otomatis kalau proses macet (port tidak merespons)
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+---
+# 3) Service: alamat tetap "backend:5001" di dalam cluster
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: sirs
+spec:
+  selector:
+    app: backend
+  ports:
+    - name: http
+      port: 5001
+      targetPort: http
