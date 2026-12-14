@@ -11,7 +11,7 @@
   "license": "ISC",
   "dependencies": {
     "@joi/date": "^2.1.0",
-    "axios": "^1.2.2",
+    "axios": "^1.22.0",
     "bcrypt": "^5.1.0",
     "cookie-parser": "^1.4.6",
     "cors": "^2.8.5",
